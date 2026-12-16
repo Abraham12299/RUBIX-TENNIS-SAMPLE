@@ -1,0 +1,12 @@
+{
+  "name": "RUBIX TENNIS",
+  "short_name": "RUBIX",
+  "description": "Find hitting partners near you, chat, and score matches live.",
+  "start_url": "./index.html#/discover",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0B3D2E",
+  "theme_color": "#0B3D2E",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}
