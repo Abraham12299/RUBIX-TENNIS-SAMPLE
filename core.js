@@ -28,7 +28,7 @@ const COL = {
   players: 'rubix_players', presence: 'rubix_presence', requests: 'rubix_requests',
   chats: 'rubix_chats', matches: 'rubix_matches', courts: 'rubix_courts',
   posts: 'rubix_posts', reports: 'rubix_reports',
-  vendors: 'rubix_vendors', listings: 'rubix_listings', coaches: 'rubix_coaches'
+  vendors: 'rubix_vendors', listings: 'rubix_listings', coaches: 'rubix_coaches', meetups: 'rubix_meetups'
 };
 const col = (k) => db.collection(COL[k]);
 
@@ -384,6 +384,8 @@ function startData() {
   db.collection('settings').doc('club').get().then(s => {
     if (s.exists && s.data().locationSet) { S.dukeClub = { id: 'duke', ...s.data(), status: 'approved', duke: true }; emit('courts'); }
   }).catch(() => {});
+
+  if (typeof meetupsStart === 'function') meetupsStart();
 
   // refresh "freshness" filters every minute
   const t = setInterval(() => emit('tick'), 60000);

@@ -206,6 +206,7 @@ async function acceptRequest(id) {
     return;
   }
   const from = playerById(req.fromId);
+  try { await ensureMeetup(id, req.fromId, { courtId: req.courtId, courtName: req.courtName }); } catch (e) { console.warn('meetup', e); }
   try {
     const chatId = await ensureChat(req.fromId);
     await sendMessage(chatId, "✅ Match on! " + S.me.name + ' accepted · ' + req.type + ' · ' + (WHEN_LABEL[req.when] || '') + (req.courtName ? ' at ' + req.courtName : ''), 'system');
@@ -622,6 +623,7 @@ function selectedCard() {
   const near = Array.from(S.players.values()).filter(p => p.uid !== S.me.uid && isAvailable(p.uid) && haversineKm(playerLoc(p.uid), c) != null && haversineKm(playerLoc(p.uid), c) < 3);
   return '<div class="sel">' +
     '<button class="icon-btn icon-btn--flat sel__x" data-act="disc-clear" aria-label="Close">' + ico('close') + '</button>' +
+    (c.thumb ? '<div class="sel__photo" data-act="nav" data-to="#/court/' + c.id + '"><img src="' + esc(c.thumb) + '" alt=""></div>' : '') +
     '<div class="sel__hero"><div class="sq sq--lg">' + ico('ball') + '</div><div class="grow"><div class="sel__name">' + esc(c.name) + '</div>' +
     '<div class="muted small">' + esc(c.address || '') + (d != null ? ' · ' + fmtKm(d) : '') + '</div>' +
     '<div class="badges">' + (c.surface ? '<span class="badge">' + esc(c.surface) + '</span>' : '') + (c.courtCount ? '<span class="badge">' + c.courtCount + ' courts</span>' : '') + (c.hours ? '<span class="badge">' + esc(c.hours) + '</span>' : '') + '</div></div></div>' +
@@ -660,6 +662,7 @@ function matchedCard(r) {
     '<div class="flow__s">' + esc(p.name) + ' accepted your ' + esc((r.type || '').toLowerCase()) + ' request.</div>' +
     '<div class="matched-card">' + avatarHTML(p, 'lg') + '<div class="grow"><b>' + esc(p.name) + '</b><div class="muted small">NTRP ' + esc(p.level || '—') + (d != null ? ' · ' + fmtKm(d) : '') + (r.courtName ? ' · ' + esc(r.courtName) : '') + '</div></div></div>' +
     '<button class="btn btn--dark btn--block btn--lg" data-act="message" data-id="' + p.uid + '">' + ico('chat') + ' Message ' + esc(firstName(p)) + '</button>' +
+    '<button class="btn btn--primary btn--block btn--lg mt-s" data-act="meet-open" data-req="' + r.id + '" data-with="' + p.uid + '" data-court="' + esc(r.courtId || '') + '" data-courtname="' + esc(r.courtName || '') + '">' + ico('nav') + ' Live route to ' + esc(firstName(p)) + '</button>' +
     '<div class="btn-row mt-s"><button class="btn btn--ghost" data-act="start-match" data-opp="' + p.uid + '" data-court="' + (r.courtId || '') + '">' + ico('live') + ' Score live</button>' +
     '<button class="btn btn--ghost" data-act="match-dismiss" data-id="' + r.id + '">Done</button></div>' +
   '</div>';

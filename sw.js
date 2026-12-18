@@ -1,6 +1,6 @@
 /* RUBIX TENNIS service worker — installable app, opens offline. Network first, cache as fallback. */
-const CACHE = 'rubix-v4';
-const SHELL = ['./', './index.html', './styles.css?v=4', './core.js?v=4', './courts-gh.js', './discover.js?v=4', './screens.js?v=4', './shop.js?v=4', './coach.js?v=4', './main.js?v=4',
+const CACHE = 'rubix-v5';
+const SHELL = ['./', './index.html', './styles.css?v=5', './core.js?v=5', './courts-gh.js', './discover.js?v=5', './screens.js?v=5', './shop.js?v=5', './coach.js?v=5', './meet.js?v=5', './main.js?v=5',
   './manifest.json', './logo.png', './logo-sm.png', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './favicon-32.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).catch(() => {}).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== CACHE).map(x => caches.delete(x)))).then(() => self.clients.claim())); });

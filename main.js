@@ -26,7 +26,8 @@ const ROUTES = [
   [/^#\/sell\/new$/, (el) => mountListingEditor(el, {}), { tab: 'shop' }],
   [/^#\/sell\/edit\/([\w-]+)$/, (el, m) => mountListingEditor(el, { id: m[1] }), { tab: 'shop' }],
   [/^#\/id$/, (el) => mountIdCard(el), { tab: 'me' }],
-  [/^#\/coach$/, (el) => mountCoach(el), { tab: 'me' }]
+  [/^#\/coach$/, (el) => mountCoach(el), { tab: 'me' }],
+  [/^#\/meet\/([\w-]+)$/, (el, m) => mountMeet(el, { id: m[1] }), { tab: 'discover', full: true }]
 ];
 const TABS = [
   { id: 'discover', label: 'Discover', icon: 'pin', to: '#/discover' },
@@ -103,6 +104,12 @@ function paintFlowBanner() {
   let el = $('#flow-banner');
   if (!el) { el = document.createElement('div'); el.id = 'flow-banner'; document.body.appendChild(el); }
   const onDiscover = (location.hash || '#/discover') === '#/discover';
+  const meet = S.me && typeof activeMeets === 'function' ? activeMeets()[0] : null;
+  if (meet && !location.hash.startsWith('#/meet/')) {
+    const p = playerById(meetPartner(meet)) || { name: 'your partner' };
+    el.innerHTML = '<button class="flow-pill flow-pill--ok" data-act="nav" data-to="#/meet/' + meet.id + '">' + ico('nav') + ' Meet-up with ' + esc(firstName(p)) + ' · Live route</button>';
+    return;
+  }
   const req = S.me && activeRequest();
   const matched = S.me && recentMatchRequest();
   if (onDiscover || (!req && !matched)) { el.innerHTML = ''; return; }
@@ -125,8 +132,10 @@ function showGate() {
     const email = $('#authEmail').value.trim(), pass = $('#authPass').value;
     await busy(form.querySelector('button[type=submit]'), async () => {
       try {
-        if (gateMode === 'signup') await auth.createUserWithEmailAndPassword(email, pass);
-        else await auth.signInWithEmailAndPassword(email, pass);
+        if (gateMode === 'signup') {
+          const cred = await auth.createUserWithEmailAndPassword(email, pass);
+          try { await cred.user.sendEmailVerification(); } catch (e) { console.warn('verify email', e); }
+        } else await auth.signInWithEmailAndPassword(email, pass);
       } catch (err) { toast(err.message, 'error'); }
     });
   });
@@ -199,7 +208,7 @@ document.addEventListener('input', (e) => {
 
 onData((kind) => {
   if (!S.me || !S.me.profileComplete) return;
-  if (['chats', 'matches', 'presence', 'players', 'myRequests', 'theme'].includes(kind)) paintNav();
+  if (['chats', 'matches', 'presence', 'players', 'myRequests', 'theme', 'meetups'].includes(kind)) paintNav();
   if (['requests', 'presence', 'players', 'myLoc', 'tick'].includes(kind)) renderIncoming();
   if (kind.startsWith('accepted:')) {
     const r = S.myRequests.find(x => 'accepted:' + x.id === kind);
@@ -230,6 +239,8 @@ auth.onAuthStateChanged(async (user) => {
   S.available = false;
   if (!user) { S.user = null; S.me = null; showGate(); return; }
   S.user = user;
+  // Email/password accounts must confirm their address before using RUBIX (Google accounts are already verified).
+  if (!user.emailVerified && (user.providerData || []).some(p => p.providerId === 'password')) { showVerify(); return; }
   document.body.className = 'route-gate';
   $('#view').innerHTML = '<div class="boot"><img class="gate__logo gate__logo--img" src="logo.png" alt="RUBIX TENNIS"><span class="spin spin--light"></span></div>';
   try {
@@ -242,6 +253,32 @@ auth.onAuthStateChanged(async (user) => {
   }
 });
 ACT['signout-now'] = () => auth.signOut();
+
+/* ---------------- verify email ---------------- */
+function showVerify() {
+  document.body.className = 'route-gate';
+  $('#topnav').hidden = true; $('#tabbar').hidden = true;
+  $('#view').innerHTML = '<div class="gate"><div class="gate__glow"></div><div class="gate__inner">' +
+    '<img class="gate__logo gate__logo--img" src="logo.png" alt="RUBIX TENNIS">' +
+    '<h1 class="gate__title" style="font-size:26px">Confirm your email</h1>' +
+    '<p class="gate__sub">We sent a link to <b>' + esc(S.user.email || '') + '</b>.<br>Open it, then come back and tap “I’ve confirmed”.</p>' +
+    '<div class="gate__card stack">' +
+      '<button class="btn btn--primary btn--block btn--lg" data-act="verify-check">I’ve confirmed my email</button>' +
+      '<button class="btn btn--light btn--block" data-act="verify-resend">Send the link again</button>' +
+      '<div class="gate__links"><button class="link" data-act="signout-now">Use a different account</button></div>' +
+    '</div><div class="gate__foot">CHECK YOUR SPAM FOLDER IF IT ISN’T IN YOUR INBOX</div></div></div>';
+}
+ACT['verify-check'] = (el) => busy(el, async () => {
+  await S.user.reload();
+  if (!auth.currentUser.emailVerified) return toast('Not confirmed yet — open the link in the email first.', 'error');
+  await auth.currentUser.getIdToken(true); // refresh so Firestore sees the verified email
+  toast('Email confirmed ✓', 'ok');
+  location.reload();
+});
+ACT['verify-resend'] = (el) => busy(el, async () => {
+  try { await S.user.sendEmailVerification(); toast('Link sent — check your inbox.', 'ok'); }
+  catch (e) { toast(e.code === 'auth/too-many-requests' ? 'Please wait a few minutes before sending another link.' : friendlyError(e), 'error'); }
+});
 
 // Installable app + opens offline (network first, so new GitHub pushes show straight away)
 if ('serviceWorker' in navigator && location.protocol === 'https:') {

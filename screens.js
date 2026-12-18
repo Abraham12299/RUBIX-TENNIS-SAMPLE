@@ -273,6 +273,7 @@ function mountChatView(el, chatId) {
     return '<button class="icon-btn icon-btn--flat chatv__back" data-act="nav" data-to="#/chats" aria-label="Back">' + ico('back') + '</button>' +
       '<div class="row-flex grow" data-act="nav" data-to="#/player/' + otherId + '" style="cursor:pointer">' + avatarHTML(other, 'sm') +
       '<div class="grow"><b>' + esc(other.name) + '</b><div class="muted small">' + (isAvailable(otherId) ? '<span class="dot dot--on"></span>Available now' : 'NTRP ' + esc(other.level || '—')) + '</div></div></div>' +
+      (typeof activeMeetWith === 'function' && activeMeetWith(otherId) ? '<button class="icon-btn icon-btn--route" data-act="nav" data-to="#/meet/' + activeMeetWith(otherId).id + '" title="Live route" aria-label="Live route">' + ico('nav') + '</button>' : '') +
       '<button class="icon-btn" data-act="invite" data-id="' + otherId + '" title="Invite to play" aria-label="Invite to play">' + ico('send') + '</button>' +
       '<button class="icon-btn" data-act="start-match" data-opp="' + otherId + '" title="Score a match" aria-label="Score a match">' + ico('live') + '</button>';
   };
@@ -284,7 +285,7 @@ function mountChatView(el, chatId) {
     (blocked ? '<div class="chatv__blocked">You can\'t message this player.</div>' :
     '<form class="chatv__input" id="chatForm"><input id="chatInput" placeholder="Message…" autocomplete="off" maxlength="1000"><button type="submit" class="send-btn" aria-label="Send">' + ico('send') + '</button></form>') +
   '</div>';
-  const offHead = onData(k => { if (k === 'players' || k === 'presence') { const h = $('#chatHead'); if (h) h.innerHTML = headHTML(); } });
+  const offHead = onData(k => { if (k === 'players' || k === 'presence' || k === 'meetups') { const h = $('#chatHead'); if (h) h.innerHTML = headHTML(); } });
   const box = $('#msgs');
   const ref = col('chats').doc(chatId);
   let lastMark = 0;
@@ -707,7 +708,7 @@ function mountCourts(el) {
     el.innerHTML = '<div class="page">' + pageHead('Courts', { back: !matchMedia('(min-width: 900px)').matches, right: '<button class="btn btn--dark btn--sm" data-act="court-submit">' + ico('plus') + ' Add court</button>' }) +
       (mine.length ? '<div class="notice">' + mine.length + ' court' + (mine.length > 1 ? 's' : '') + ' you added ' + (mine.length > 1 ? 'are' : 'is') + ' waiting for admin approval.</div>' : '') +
       (cs.length ? '<div class="grid-cards">' + cs.map(({ c, d }) => '<div class="court-card" data-act="' + (c.duke ? 'disc-open-court' : 'nav') + '" data-to="#/court/' + c.id + '" data-id="' + c.id + '">' +
-        '<div class="court-card__img" style="--h:' + hashHue(c.id) + '">' + ico('ball') + (c.status === 'pending' ? '<span class="badge badge--amber">Pending</span>' : '') + '</div>' +
+        '<div class="court-card__img" style="--h:' + hashHue(c.id) + '">' + (c.thumb ? '<img src="' + esc(c.thumb) + '" alt="" loading="lazy">' : ico('ball')) + (c.status === 'pending' ? '<span class="badge badge--amber">Pending</span>' : '') + '</div>' +
         '<div class="court-card__body"><b>' + esc(c.name) + '</b><div class="muted small">' + esc(c.address || '') + '</div>' +
         '<div class="badges">' + (c.surface ? '<span class="badge">' + esc(c.surface) + '</span>' : '') + (c.courtCount ? '<span class="badge">' + c.courtCount + ' courts</span>' : '') + (d != null ? '<span class="badge">' + fmtKm(d) + '</span>' : '') + (c.duke ? '<span class="badge badge--dark">DUKETENNIS</span>' : '') + '</div></div></div>').join('') + '</div>'
         : emptyCard('ball', 'No courts yet', 'Add the courts you play at so others can find games there.', '<button class="btn btn--dark btn--sm" data-act="court-submit">Add a court</button>')) +
@@ -717,7 +718,10 @@ function mountCourts(el) {
   return onData(k => { if (['courts', 'myLoc'].includes(k)) draw(); });
 }
 function mountCourt(el, params) {
-  let miniMap = null;
+  let miniMap = null, courtPhotos = null;
+  if (params.id && !String(params.id).startsWith('osm-') && params.id !== 'duke') {
+    col('courts').doc(params.id).collection('photos').doc('main').get().then(s => { courtPhotos = s.exists ? (s.data().photos || []) : []; draw(); }).catch(() => {});
+  }
   const draw = () => {
     const c = courtById(params.id);
     if (miniMap) { miniMap.remove(); miniMap = null; }
@@ -725,6 +729,7 @@ function mountCourt(el, params) {
     const near = Array.from(S.players.values()).filter(p => p.uid !== S.me.uid && isAvailable(p.uid) && haversineKm(playerLoc(p.uid), c) != null && haversineKm(playerLoc(p.uid), c) < 3);
     const live = watchableLive().filter(m => m.courtId === c.id);
     el.innerHTML = '<div class="page page--narrow">' + pageHead(c.name, { back: true }) +
+      courtGalleryHTML(c, courtPhotos) +
       '<div class="court-map" id="courtMap"></div>' +
       '<div class="card card--pad"><div class="muted">' + ico('pin', 'ico--xs') + ' ' + esc(c.address || '') + (haversineKm(S.myLoc, c) != null ? ' · ' + fmtKm(haversineKm(S.myLoc, c)) : '') + '</div>' +
         '<div class="badges">' + (c.surface ? '<span class="badge">' + esc(c.surface) + '</span>' : '') + (c.courtCount ? '<span class="badge">' + c.courtCount + ' courts</span>' : '') + (c.hours ? '<span class="badge">' + esc(c.hours) + '</span>' : '') + (c.lights ? '<span class="badge">Floodlights</span>' : '') + '</div>' +
@@ -761,10 +766,12 @@ function openCourtSubmit(pre) {
     '<div class="form-row"><div><label class="label">Number of courts</label><input class="input" id="cs-count" type="number" min="1" max="40" value="' + (pre.courtCount || 2) + '"></div><div><label class="label">Hours</label><input class="input" id="cs-hours" placeholder="6am – 9pm"></div></div>' +
     '<label class="row-flex mt-s small"><input type="checkbox" id="cs-lights"> Floodlights for night play</label>' +
     '<label class="label">Notes</label><textarea class="input" id="cs-notes" rows="2" maxlength="300" placeholder="Fees, parking, how to book…"></textarea>' +
+    '<label class="label">Photos (up to ' + COURT_PHOTOS_MAX + ' — the first is the cover)</label><div class="photos" id="cs-photos"></div>' +
     (S.isAdmin ? courtContactFields({}) : '') +
     '<button class="btn btn--dark btn--block btn--lg mt" id="cs-go">' + (S.isAdmin ? 'Add court' : 'Submit for review') + '</button>', { wide: true });
   const paintS = () => $$('[data-s]', m.el).forEach(b => b.classList.toggle('is-on', b.dataset.s === st.surface));
   paintS(); m.el.addEventListener('click', e => { const b = e.target.closest('[data-s]'); if (b) { st.surface = b.dataset.s; paintS(); } });
+  const photos = bindCourtPhotos($('#cs-photos', m.el), []);
   let map = null, marker = null;
   const setPin = (lat, lng) => { st.lat = lat; st.lng = lng; if (marker) marker.setLatLng([lat, lng]); else marker = L.marker([lat, lng], { draggable: true, icon: L.divIcon({ className: 'mk', html: '<div class="mpin mpin--court is-sel">' + ico('ball') + '</div>', iconSize: [34, 34], iconAnchor: [17, 17] }) }).addTo(map).on('dragend', ev => { const ll = ev.target.getLatLng(); st.lat = ll.lat; st.lng = ll.lng; }); };
   if (window.L) {
@@ -781,15 +788,43 @@ function openCourtSubmit(pre) {
     if (!name) return toast('Enter the court name.', 'error');
     if (st.lat == null) return toast('Tap the map to place the court.', 'error');
     try {
-      await col('courts').add({ name, address: $('#cs-addr', m.el).value.trim(), lat: st.lat, lng: st.lng, surface: st.surface,
+      const pics = photos.list();
+      const thumb = pics.length ? await compressDataUrl(pics[0], 420, 0.7) : '';
+      const ref = await col('courts').add({ name, address: $('#cs-addr', m.el).value.trim(), lat: st.lat, lng: st.lng, surface: st.surface, thumb, photoCount: pics.length,
         courtCount: parseInt($('#cs-count', m.el).value, 10) || 1, hours: $('#cs-hours', m.el).value.trim(), lights: $('#cs-lights', m.el).checked,
         notes: $('#cs-notes', m.el).value.trim(), status: S.isAdmin ? 'approved' : 'pending', submittedBy: S.me.uid, createdAt: FV.serverTimestamp(),
         ...(S.isAdmin ? readCourtContact(m.el) : {}) });
+      if (pics.length) await ref.collection('photos').doc('main').set({ photos: pics });
       if (map) map.remove();
       m.close(); toast(S.isAdmin ? 'Court added' : 'Thanks! An admin will review it.', 'ok');
     } catch (err) { toast(friendlyError(err), 'error'); }
   });
 }
+/* ---------- court photos (stored in rubix_courts/{id}/photos/main, cover thumb on the court) ---------- */
+const COURT_PHOTOS_MAX = 3;
+function bindCourtPhotos(box, initial) {
+  const st = { photos: (initial || []).slice(0, COURT_PHOTOS_MAX) };
+  const paint = () => {
+    box.innerHTML = st.photos.map((p, i) => '<div class="ph"><img src="' + p + '" alt=""><button type="button" class="ph__x" data-i="' + i + '" aria-label="Remove photo">' + ico('close') + '</button>' + (i === 0 ? '<span class="ph__main">Cover</span>' : '') + '</div>').join('') +
+      (st.photos.length < COURT_PHOTOS_MAX ? '<button type="button" class="ph ph--add" data-add="1">' + ico('camera') + '<span>Add photo</span></button>' : '');
+  };
+  box.addEventListener('click', async (e) => {
+    const x = e.target.closest('.ph__x'); if (x) { st.photos.splice(Number(x.dataset.i), 1); paint(); return; }
+    if (e.target.closest('[data-add]')) {
+      const f = await pickImage(); if (!f) return;
+      try { st.photos.push(await compressImage(f, 1000, 0.72)); paint(); } catch (err) { toast(err.message, 'error'); }
+    }
+  });
+  paint();
+  return { list: () => st.photos.slice() };
+}
+function courtGalleryHTML(c, photos) {
+  const pics = photos && photos.length ? photos : c.thumb ? [c.thumb] : [];
+  if (!pics.length) return '';
+  return '<div class="gallery court-gallery">' + pics.map(src => '<div class="gallery__s" data-act="lightbox" data-src="' + esc(src) + '"><img src="' + esc(src) + '" alt=""></div>').join('') + '</div>' +
+    (pics.length > 1 ? '<div class="gallery__dots">' + pics.map(() => '<span></span>').join('') + '</div>' : '');
+}
+
 /* booking contact for a court (admin sets it) */
 function bookingContactOptions(sel) {
   const people = Array.from(S.players.values()).filter(p => !p.banned && (isCoach(p.uid) || p.role === 'admin' || S.dukeCoaches.some(k => k.uid === p.uid) || p.uid === sel))
@@ -812,12 +847,21 @@ function openCourtEdit(c) {
     '<label class="label">Address / landmark</label><input class="input" id="ce-addr" value="' + esc(c.address || '') + '">' +
     '<div class="form-row"><div><label class="label">Number of courts</label><input class="input" id="ce-count" type="number" min="1" max="40" value="' + (c.courtCount || 1) + '"></div><div><label class="label">Hours</label><input class="input" id="ce-hours" value="' + esc(c.hours || '') + '"></div></div>' +
     '<label class="label">Notes</label><textarea class="input" id="ce-notes" rows="2" maxlength="300">' + esc(c.notes || '') + '</textarea>' +
+    '<label class="label">Photos (up to ' + COURT_PHOTOS_MAX + ' — the first is the cover)</label><div class="photos" id="ce-photos"><div class="loading"><span class="spin"></span></div></div>' +
     courtContactFields(c) +
     '<button class="btn btn--dark btn--block btn--lg mt" id="ce-go">Save court</button>', { wide: true });
+  let photos = null;
+  col('courts').doc(c.id).collection('photos').doc('main').get().then(s => { photos = bindCourtPhotos($('#ce-photos', m.el), s.exists ? (s.data().photos || []) : (c.thumb ? [c.thumb] : [])); })
+    .catch(() => { photos = bindCourtPhotos($('#ce-photos', m.el), c.thumb ? [c.thumb] : []); });
   $('#ce-go', m.el).onclick = (e) => busy(e.currentTarget, async () => {
     const name = $('#ce-name', m.el).value.trim();
     if (!name) return toast('Enter the court name.', 'error');
     try {
+      if (photos) {
+        const pics = photos.list();
+        await col('courts').doc(c.id).collection('photos').doc('main').set({ photos: pics });
+        await col('courts').doc(c.id).update({ thumb: pics.length ? await compressDataUrl(pics[0], 420, 0.7) : '', photoCount: pics.length });
+      }
       await col('courts').doc(c.id).update({ name, address: $('#ce-addr', m.el).value.trim(), courtCount: parseInt($('#ce-count', m.el).value, 10) || 1,
         hours: $('#ce-hours', m.el).value.trim(), notes: $('#ce-notes', m.el).value.trim(), ...readCourtContact(m.el), updatedAt: FV.serverTimestamp() });
       m.close(); toast('Court saved', 'ok');
