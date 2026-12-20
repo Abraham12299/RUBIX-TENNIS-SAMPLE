@@ -6,16 +6,37 @@
 
 /* ============================================================
    SHOP
+   Category + New/Thrift are always visible. "Specs" opens brand,
+   size, grip, gender and price filters. Shoes are grouped by size,
+   everything else by brand ("All" is grouped by category).
    ============================================================ */
-const SHOP = { q: '', cat: 'All', sort: 'near' };
+const SHOP = { q: '', cat: 'All', cond: 'All', specs: false, brand: 'All', size: 'All', grip: 'All', gender: 'All', price: 'All', sort: 'near', view: 'group', saved: false };
+const PRICE_BANDS = [['All', 'Any price', 0, Infinity], ['u200', 'Under 200', 0, 200], ['200', '200 – 500', 200, 500], ['500', '500 – 1,000', 500, 1000], ['1000', '1,000+', 1000, Infinity]];
+let SHOP_REDRAW = null;
+
+function sizeLabel(l) { return l.size ? (l.category === 'Shoes' ? 'EU ' + l.size : l.size) : ''; }
+function listingSpecs(l) {
+  const bits = [];
+  if (l.brand) bits.push(l.brand);
+  if (l.size) bits.push(sizeLabel(l));
+  if (l.grip) bits.push('Grip ' + l.grip);
+  if (l.gender && l.gender !== 'Unisex') bits.push(l.gender);
+  return bits.join(' · ');
+}
+function condLabel(l) { return condType(l) === 'New' ? 'New' : 'Thrift' + (l.condition && THRIFT_GRADES.includes(l.condition) ? ' · ' + l.condition : ''); }
+function condBadge(l) { return '<span class="badge ' + (condType(l) === 'New' ? 'badge--green' : 'badge--thrift') + '">' + esc(condLabel(l)) + '</span>'; }
+
 function listingCard(l) {
   const v = vendorOf(l.sellerId) || {};
   const d = haversineKm(S.myLoc, l.lat != null ? l : v);
   return '<div class="lcard" data-act="nav" data-to="#/item/' + l.id + '">' +
     '<div class="lcard__img">' + (l.thumb ? '<img src="' + esc(l.thumb) + '" alt="" loading="lazy">' : ico('bag')) +
-      (l.status === 'reserved' ? '<span class="badge badge--amber">Reserved</span>' : l.status === 'sold' ? '<span class="badge badge--dark">Sold</span>' : '') + '</div>' +
+      (l.status === 'reserved' ? '<span class="badge badge--amber">Reserved</span>' : l.status === 'sold' ? '<span class="badge badge--dark">Sold</span>' : '') +
+      '<span class="lcard__cond ' + (condType(l) === 'New' ? 'is-new' : '') + '">' + esc(condType(l)) + '</span>' +
+      (isSaved(l.id) ? '<span class="lcard__saved">' + ico('heart') + '</span>' : '') + '</div>' +
     '<div class="lcard__body"><div class="lcard__p">' + money(l.price) + '</div><div class="lcard__t">' + esc(l.title) + '</div>' +
-    '<div class="lcard__m">' + esc(l.condition || '') + ' · ' + esc(v.businessName || 'Vendor') + (d != null ? ' · ' + fmtKm(d) : '') + '</div></div></div>';
+    (listingSpecs(l) ? '<div class="lcard__spec">' + esc(listingSpecs(l)) + '</div>' : '') +
+    '<div class="lcard__m">' + esc(v.businessName || 'Vendor') + (d != null ? ' · ' + fmtKm(d) : '') + '</div></div></div>';
 }
 function myVendorStatusHTML() {
   const v = vendorOf(S.me.uid);
@@ -24,35 +45,124 @@ function myVendorStatusHTML() {
   if (v.status === 'pending') return '<button class="shop-cta" data-act="nav" data-to="#/sell"><span class="shop-cta__i">' + ico('clock') + '</span><span class="grow"><b>Vendor application under review</b><small>An admin will approve it shortly.</small></span>' + ico('chev') + '</button>';
   return '';
 }
+
+function shopBase() { // category, condition and saved: always applied
+  let items = activeListings();
+  if (SHOP.saved) items = items.filter(l => isSaved(l.id));
+  if (SHOP.cat !== 'All') items = items.filter(l => l.category === SHOP.cat);
+  if (SHOP.cond !== 'All') items = items.filter(l => condType(l) === SHOP.cond);
+  if (SHOP.q) {
+    const q = SHOP.q.toLowerCase();
+    items = items.filter(l => [l.title, l.description, l.brand, l.category, sizeLabel(l), l.grip, (vendorOf(l.sellerId) || {}).businessName].join(' ').toLowerCase().includes(q));
+  }
+  return items;
+}
+function shopSpecFilter(items, skip) { // the "Specs" filters; skip one so its own chip counts stay useful
+  if (!SHOP.specs) return items;
+  const band = PRICE_BANDS.find(b => b[0] === SHOP.price);
+  return items.filter(l =>
+    (skip === 'brand' || SHOP.brand === 'All' || (l.brand || 'Other') === SHOP.brand) &&
+    (skip === 'size' || SHOP.size === 'All' || String(l.size || '') === SHOP.size) &&
+    (skip === 'grip' || SHOP.grip === 'All' || l.grip === SHOP.grip) &&
+    (skip === 'gender' || SHOP.gender === 'All' || l.gender === SHOP.gender || (l.gender === 'Unisex' && SHOP.gender !== 'Kids')) &&
+    (skip === 'price' || !band || band[0] === 'All' || (l.price >= band[2] && l.price < band[3])));
+}
+function shopSort(items) {
+  const dist = (l) => haversineKm(S.myLoc, l.lat != null ? l : vendorOf(l.sellerId));
+  const a = items.slice();
+  if (SHOP.sort === 'near') a.sort((x, y) => (dist(x) ?? 9999) - (dist(y) ?? 9999) || toMs(y.createdAt) - toMs(x.createdAt));
+  if (SHOP.sort === 'new') a.sort((x, y) => toMs(y.createdAt) - toMs(x.createdAt));
+  if (SHOP.sort === 'low') a.sort((x, y) => x.price - y.price);
+  if (SHOP.sort === 'high') a.sort((x, y) => y.price - x.price);
+  return a;
+}
+function countBy(items, fn) { const m = new Map(); items.forEach(l => { const k = fn(l); if (k) m.set(k, (m.get(k) || 0) + 1); }); return m; }
+function shopChipRow(label, field, opts) {
+  if (opts.length <= 1) return '';
+  return '<div class="spec-row"><span class="spec-row__l">' + label + '</span><div class="chips-scroll">' + opts.map(([v, t, n]) =>
+    '<button class="chip ' + (SHOP[field] === v ? 'is-on' : '') + '" data-act="shop-set" data-f="' + field + '" data-v="' + esc(v) + '">' + esc(t) + (n != null ? ' <small>' + n + '</small>' : '') + '</button>').join('') + '</div></div>';
+}
+function shopGroupKey(l) {
+  if (SHOP.cat === 'All') return l.category || 'Other';
+  if (SHOP.cat === 'Shoes') return l.size ? 'EU ' + l.size : 'Size not given';
+  return l.brand || 'Other brands';
+}
+function shopGroups(items) {
+  const g = new Map();
+  items.forEach(l => { const k = shopGroupKey(l); if (!g.has(k)) g.set(k, []); g.get(k).push(l); });
+  const keys = Array.from(g.keys());
+  const last = (k) => /not given|Other/.test(k) ? 1 : 0;
+  if (SHOP.cat === 'All') keys.sort((a, b) => SHOP_CATEGORIES.indexOf(a) - SHOP_CATEGORIES.indexOf(b));
+  else if (SHOP.cat === 'Shoes') keys.sort((a, b) => last(a) - last(b) || parseFloat(a.slice(3)) - parseFloat(b.slice(3)));
+  else keys.sort((a, b) => last(a) - last(b) || g.get(b).length - g.get(a).length || a.localeCompare(b));
+  return keys.map(k => ({ key: k, items: g.get(k) }));
+}
+function groupPick(key) { // tapping "See all" on a group turns it into a filter
+  if (SHOP.cat === 'All') return 'data-f="cat" data-v="' + esc(key) + '"';
+  if (SHOP.cat === 'Shoes') return key.startsWith('EU ') ? 'data-f="size" data-v="' + esc(key.slice(3)) + '"' : '';
+  return key === 'Other brands' ? 'data-f="brand" data-v="Other"' : 'data-f="brand" data-v="' + esc(key) + '"';
+}
+
 function mountShop(el) {
   const draw = () => {
-    let items = activeListings();
-    const total = items.length;
-    if (SHOP.cat !== 'All') items = items.filter(l => l.category === SHOP.cat);
-    if (SHOP.q) { const q = SHOP.q.toLowerCase(); items = items.filter(l => (l.title + ' ' + (l.description || '') + ' ' + ((vendorOf(l.sellerId) || {}).businessName || '')).toLowerCase().includes(q)); }
-    const dist = (l) => haversineKm(S.myLoc, l.lat != null ? l : vendorOf(l.sellerId));
-    if (SHOP.sort === 'near') items.sort((a, b) => (dist(a) ?? 9999) - (dist(b) ?? 9999));
-    if (SHOP.sort === 'new') items.sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt));
-    if (SHOP.sort === 'low') items.sort((a, b) => a.price - b.price);
-    if (SHOP.sort === 'high') items.sort((a, b) => b.price - a.price);
+    const all = activeListings();
+    const base = shopBase();
+    const items = shopSort(shopSpecFilter(base));
+    const cats = countBy(all, l => l.category);
+    const conds = countBy(SHOP.cat === 'All' ? all : all.filter(l => l.category === SHOP.cat), condType);
+    const specCount = ['brand', 'size', 'grip', 'gender', 'price'].filter(f => SHOP[f] !== 'All').length;
+    let specs = '';
+    if (SHOP.specs) {
+      const brands = countBy(shopSpecFilter(base, 'brand'), l => l.brand || 'Other');
+      const sizes = countBy(shopSpecFilter(base, 'size'), l => l.size ? String(l.size) : '');
+      const grips = countBy(shopSpecFilter(base, 'grip'), l => l.grip);
+      const genders = countBy(shopSpecFilter(base, 'gender'), l => l.gender);
+      const sizeOrder = SHOP.cat === 'Apparel' ? (a, b) => APPAREL_SIZES.indexOf(a) - APPAREL_SIZES.indexOf(b) : (a, b) => (parseFloat(a) || 99) - (parseFloat(b) || 99) || a.localeCompare(b);
+      const opt = (m, order, fmt) => [['All', 'All']].concat(Array.from(m.keys()).sort(order).map(k => [k, fmt ? fmt(k) : k, m.get(k)]));
+      specs = '<div class="spec-box">' +
+        shopChipRow('Brand', 'brand', opt(brands, (a, b) => (a === 'Other') - (b === 'Other') || brands.get(b) - brands.get(a) || a.localeCompare(b))) +
+        (SHOP.cat === 'All' || SHOP.cat === 'Shoes' || SHOP.cat === 'Apparel' ? shopChipRow('Size', 'size', opt(sizes, sizeOrder, k => /^\d/.test(k) ? 'EU ' + k : k)) : '') +
+        (SHOP.cat === 'All' || SHOP.cat === 'Rackets' ? shopChipRow('Grip', 'grip', opt(grips, (a, b) => a.localeCompare(b), k => k + ' · ' + (GRIP_INCH[k] || ''))) : '') +
+        shopChipRow('For', 'gender', opt(genders, (a, b) => GENDERS.indexOf(a) - GENDERS.indexOf(b))) +
+        shopChipRow('Price', 'price', PRICE_BANDS.map(b => [b[0], b[0] === 'All' ? b[1] : CURRENCY + ' ' + b[1]])) +
+        (specCount ? '<button class="link" data-act="shop-clear">Clear filters</button>' : '<p class="muted small">Pick a category to see its sizes and brands.</p>') +
+      '</div>';
+    }
+    const body = !items.length
+      ? emptyCard('bag', all.length ? 'Nothing matches' : 'No gear for sale yet', all.length ? 'Try another category, size or brand.' : 'Approved vendors can list rackets, shoes, strings and more. Be the first!',
+          all.length ? '<button class="btn btn--ghost btn--sm" data-act="shop-clear" data-all="1">Show everything</button>' : '<button class="btn btn--dark btn--sm" data-act="nav" data-to="#/sell">Start selling</button>')
+      : SHOP.view === 'grid' ? '<div class="lgrid">' + items.map(listingCard).join('') + '</div>'
+      : shopGroups(items).map(g => {
+          const pick = g.items.length > 4 ? groupPick(g.key) : '';
+          return '<div class="group-head"><b>' + esc(g.key) + '</b><small>' + g.items.length + '</small>' + (pick ? '<button class="link" data-act="shop-set" ' + pick + ' data-specs="1">See all</button>' : '') + '</div>' +
+            '<div class="lrow">' + g.items.slice(0, 12).map(listingCard).join('') + '</div>';
+        }).join('');
+    const groupWord = SHOP.cat === 'All' ? 'category' : SHOP.cat === 'Shoes' ? 'size' : 'brand';
     el.innerHTML = '<div class="page">' +
       pageHead('Shop', { back: !matchMedia('(min-width: 900px)').matches, right: '<button class="btn btn--dark btn--sm" data-act="nav" data-to="#/sell">' + ico('tag') + ' Sell</button>' }) +
       myVendorStatusHTML() +
-      '<div class="search">' + ico('search') + '<input id="shopq" placeholder="Search rackets, shoes, strings…" value="' + esc(SHOP.q) + '"></div>' +
-      '<div class="chips-scroll">' + ['All'].concat(SHOP_CATEGORIES).map(c => '<button class="chip ' + (SHOP.cat === c ? 'is-on' : '') + '" data-act="shop-cat" data-v="' + c + '">' + c + '</button>').join('') + '</div>' +
-      '<div class="row-flex shop-bar"><span class="muted small grow">' + items.length + ' of ' + total + ' items</span>' +
+      '<div class="search">' + ico('search') + '<input id="shopq" placeholder="Search rackets, shoes, brands, sizes…" value="' + esc(SHOP.q) + '"></div>' +
+      '<div class="chips-scroll">' + ['All'].concat(SHOP_CATEGORIES.filter(c => cats.get(c) || c === SHOP.cat)).map(c => '<button class="chip ' + (SHOP.cat === c ? 'is-on' : '') + '" data-act="shop-set" data-f="cat" data-v="' + c + '">' + c + (c !== 'All' ? ' <small>' + (cats.get(c) || 0) + '</small>' : '') + '</button>').join('') + '</div>' +
+      '<div class="shop-bar2">' +
+        '<div class="seg seg--sm seg--inline">' + [['All', 'All'], ['New', 'New'], ['Thrift', 'Thrift']].map(([v, t]) => '<button class="seg__b ' + (SHOP.cond === v ? 'is-on' : '') + '" data-act="shop-set" data-f="cond" data-v="' + v + '">' + t + (v !== 'All' && conds.get(v) ? ' · ' + conds.get(v) : '') + '</button>').join('') + '</div>' +
+        '<button class="chip chip--tool ' + (SHOP.specs ? 'is-on' : '') + '" data-act="shop-specs">' + ico('filter', 'ico--xs') + ' Specs' + (specCount ? ' · ' + specCount : '') + '</button>' +
+        '<button class="chip chip--tool ' + (SHOP.saved ? 'is-on' : '') + '" data-act="shop-saved">' + ico('heart', 'ico--xs') + ' Saved</button>' +
+      '</div>' + specs +
+      '<div class="row-flex shop-bar"><span class="muted small grow">' + items.length + ' of ' + all.length + ' items</span>' +
+        '<button class="icon-btn icon-btn--flat" data-act="shop-view" title="' + (SHOP.view === 'grid' ? 'Group by ' + groupWord : 'Show as one grid') + '" aria-label="Change layout">' + ico(SHOP.view === 'grid' ? 'layers' : 'grid') + '</button>' +
         '<select class="input input--sm" id="shopSort"><option value="near">Nearest</option><option value="new">Newest</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option></select></div>' +
-      (items.length ? '<div class="lgrid">' + items.map(listingCard).join('') + '</div>'
-        : emptyCard('bag', total ? 'Nothing matches' : 'No gear for sale yet', total ? 'Try another category or search.' : 'Approved vendors can list rackets, shoes, strings and more. Be the first!',
-          total ? '' : '<button class="btn btn--dark btn--sm" data-act="nav" data-to="#/sell">Start selling</button>')) +
+      (SHOP.view === 'group' && items.length ? '<p class="muted small" style="margin:-4px 0 8px">Grouped by ' + groupWord + '. Scroll a row sideways for more.</p>' : '') +
+      body +
     '</div>';
     $('#shopSort').value = SHOP.sort;
     $('#shopSort').onchange = (e) => { SHOP.sort = e.target.value; draw(); };
     const q = $('#shopq');
     q.oninput = debounce(() => { SHOP.q = q.value; const pos = q.selectionStart; draw(); const n = $('#shopq'); n.focus(); n.setSelectionRange(pos, pos); }, 250);
   };
+  SHOP_REDRAW = draw;
   draw();
-  return onData(k => { if (['listings', 'vendors', 'myLoc'].includes(k) && (!document.activeElement || document.activeElement.id !== 'shopq')) draw(); });
+  const off = onData(k => { if (['listings', 'vendors', 'myLoc', 'players'].includes(k) && (!document.activeElement || document.activeElement.id !== 'shopq')) draw(); });
+  return () => { off(); SHOP_REDRAW = null; };
 }
 
 function mountSeller(el, params) {
@@ -86,34 +196,46 @@ function mountItem(el, params) {
     const l = listingById(params.id);
     if (!l) { el.innerHTML = '<div class="page">' + pageHead('Item', { back: true }) + emptyCard('bag', 'Item not found', 'It may have been removed.') + '</div>'; return; }
     const v = vendorOf(l.sellerId) || {}, seller = playerById(l.sellerId) || { uid: l.sellerId, name: 'Seller' };
-    const mine = l.sellerId === S.me.uid;
+    const mine = l.sellerId === S.me.uid, saved = isSaved(l.id);
     const pics = (photos && photos.length ? photos : l.thumb ? [l.thumb] : []);
     const d = haversineKm(S.myLoc, l.lat != null ? l : v);
-    el.innerHTML = '<div class="page page--narrow">' + pageHead('Item', { back: true, right: '<button class="icon-btn" data-act="item-share" data-id="' + l.id + '" aria-label="Share">' + ico('share') + '</button>' }) +
+    const wa = !mine && v.phone ? waLink(v.phone, 'Hello, I saw "' + l.title + '" (' + money(l.price) + ') on RUBIX TENNIS. Is it still available?') : '';
+    const spec = [['Category', l.category], ['Brand', l.brand], ['Size', sizeLabel(l)], ['Grip', l.grip ? l.grip + ' · ' + (GRIP_INCH[l.grip] || '') : ''], ['For', l.gender], ['Condition', condLabel(l)]].filter(x => x[1]);
+    const similar = activeListings().filter(x => x.id !== l.id && x.category === l.category)
+      .map(x => ({ x, s: (x.brand && x.brand === l.brand ? 2 : 0) + (x.size && String(x.size) === String(l.size) ? 3 : 0) + (condType(x) === condType(l) ? 1 : 0) }))
+      .sort((a, b) => b.s - a.s).slice(0, 8).map(o => o.x);
+    el.innerHTML = '<div class="page page--narrow">' + pageHead('Item', { back: true, right:
+        '<button class="icon-btn ' + (saved ? 'is-saved' : '') + '" data-act="item-save" data-id="' + l.id + '" aria-label="' + (saved ? 'Remove from saved' : 'Save') + '">' + ico('heart') + '</button>' +
+        '<button class="icon-btn" data-act="item-share" data-id="' + l.id + '" aria-label="Share">' + ico('share') + '</button>' }) +
       '<div class="gallery">' + (pics.length ? pics.map(src => '<div class="gallery__s" data-act="lightbox" data-src="' + esc(src) + '"><img src="' + esc(src) + '" alt=""></div>').join('') : '<div class="gallery__s gallery__s--empty">' + ico('bag', 'ico--lg') + '</div>') + '</div>' +
       (pics.length > 1 ? '<div class="gallery__dots">' + pics.map(() => '<span></span>').join('') + '</div>' : '') +
       '<div class="item-head"><div class="grow"><h2 class="item-title">' + esc(l.title) + '</h2>' +
-        '<div class="badges"><span class="badge">' + esc(l.category) + '</span><span class="badge">' + esc(l.condition) + '</span>' +
+        '<div class="badges">' + condBadge(l) + (l.brand ? '<span class="badge">' + esc(l.brand) + '</span>' : '') + (l.size ? '<span class="badge">' + esc(sizeLabel(l)) + '</span>' : '') +
         (l.status === 'reserved' ? '<span class="badge badge--amber">Reserved</span>' : '') + (l.status === 'sold' ? '<span class="badge badge--dark">Sold</span>' : '') + '</div></div>' +
         '<div class="item-price">' + money(l.price) + '</div></div>' +
       (l.description ? '<p class="bio">' + esc(l.description) + '</p>' : '') +
+      '<div class="spec-table">' + spec.map(([k, val]) => '<div><span>' + k + '</span><b>' + esc(val) + '</b></div>').join('') + '</div>' +
       '<div class="card card--pad mt"><div class="info-row">' + ico('nav') + '<div><b>Pickup / delivery</b><div class="muted small">' + esc(l.delivery || 'Arrange with the seller') + (d != null ? ' · ' + fmtKm(d) + ' away' : '') + '</div></div></div>' +
-        '<div class="info-row">' + ico('shield') + '<div><b>Pay safely</b><div class="muted small">Meet in a public place, check the item, then pay (cash or Mobile Money). Never pay before you\'ve seen it.</div></div></div></div>' +
+        '<div class="info-row">' + ico('shield') + '<div><b>Pay safely</b><div class="muted small">Meet in a public place, check the item, then pay (cash or Mobile Money). Never pay before you\'ve seen it.</div></div></div>' +
+        (condType(l) === 'Thrift' ? '<div class="info-row">' + ico('info') + '<div><b>Thrift item</b><div class="muted small">Pre-owned. Ask the seller for extra photos of any wear before you meet.</div></div></div>' : '') + '</div>' +
       '<div class="seller-card" data-act="nav" data-to="#/seller/' + l.sellerId + '"><div class="sq sq--shop">' + ico('store') + '</div><div class="grow"><b>' + esc(v.businessName || seller.name) + '</b><div class="muted small">' + ico('check', 'ico--xs') + ' Verified vendor · ' + esc(seller.name) + '</div></div>' + ico('chev', 'muted') + '</div>' +
       (mine ? '<div class="sec">Manage listing</div><div class="btn-row"><button class="btn btn--ghost" data-act="nav" data-to="#/sell/edit/' + l.id + '">' + ico('edit') + ' Edit</button>' +
           (l.status === 'active' ? '<button class="btn btn--ghost" data-act="item-status" data-id="' + l.id + '" data-v="reserved">Mark reserved</button>' : l.status === 'reserved' ? '<button class="btn btn--ghost" data-act="item-status" data-id="' + l.id + '" data-v="active">Back on sale</button>' : '') + '</div>' +
           '<div class="btn-row mt-s">' + (l.status !== 'sold' ? '<button class="btn btn--primary" data-act="item-status" data-id="' + l.id + '" data-v="sold">' + ico('check') + ' Mark sold</button>' : '<button class="btn btn--ghost" data-act="item-status" data-id="' + l.id + '" data-v="active">Relist</button>') +
           '<button class="btn btn--danger" data-act="item-delete" data-id="' + l.id + '">' + ico('trash') + ' Delete</button></div>'
         : l.status === 'sold' ? '<div class="notice">This item has been sold.</div>' :
-          '<div class="buy-bar"><div><div class="item-price">' + money(l.price) + '</div><div class="muted small">' + esc(l.condition) + '</div></div>' +
+          '<div class="btn-row mt"><button class="btn btn--ghost" data-act="item-offer" data-id="' + l.id + '">' + ico('tag') + ' Make an offer</button>' +
+            (wa ? '<a class="btn btn--ghost" target="_blank" rel="noopener" href="' + esc(wa) + '">WhatsApp</a>' : '') + '</div>' +
+          '<div class="buy-bar"><div><div class="item-price">' + money(l.price) + '</div><div class="muted small">' + esc(condLabel(l)) + '</div></div>' +
           '<button class="btn btn--dark btn--lg grow" data-act="item-contact" data-id="' + l.id + '">' + ico('chat') + ' Message seller</button></div>' +
           '<button class="link mt" data-act="item-report" data-id="' + l.id + '">Report this listing</button>') +
       (S.isAdmin && !mine ? '<button class="btn btn--danger btn--block mt" data-act="item-delete" data-id="' + l.id + '">Remove listing (admin)</button>' : '') +
+      (similar.length ? '<div class="sec">Similar ' + esc(l.category.toLowerCase()) + '</div><div class="lrow">' + similar.map(listingCard).join('') + '</div>' : '') +
     '</div>';
   };
   draw();
   const unsub = col('listings').doc(params.id).collection('photos').doc('main').onSnapshot(s => { photos = s.exists ? (s.data().photos || []) : []; draw(); }, () => {});
-  const off = onData(k => { if (['listings', 'vendors'].includes(k)) draw(); });
+  const off = onData(k => { if (['listings', 'vendors', 'players'].includes(k)) draw(); });
   return () => { unsub(); off(); };
 }
 
@@ -249,25 +371,65 @@ function mountListingEditor(el, params) {
   if (!isVendor(S.me.uid)) { navigate('#/sell'); return; }
   if (params.id && (!editing || editing.sellerId !== S.me.uid)) { el.innerHTML = '<div class="page">' + pageHead('Edit listing', { back: true }) + emptyCard('bag', 'Listing not found', '') + '</div>'; return; }
   const v = vendorOf(S.me.uid);
-  const st = { category: editing ? editing.category : (v.categories || [])[0] || 'Rackets', condition: editing ? editing.condition : 'Like new', photos: [] };
+  const e0 = editing || {};
+  const cat0 = e0.category || (v.categories || [])[0] || 'Rackets';
+  const knownBrand = (b, cat) => !b || (BRANDS_BY_CAT[cat] || []).includes(b);
+  const st = {
+    category: cat0, photos: [],
+    brand: e0.brand ? (knownBrand(e0.brand, cat0) ? e0.brand : 'Other') : '', brandOther: e0.brand && !knownBrand(e0.brand, cat0) ? e0.brand : '',
+    size: e0.size ? String(e0.size) : '', grip: e0.grip || '', gender: e0.gender || '',
+    condType: editing ? condType(editing) : 'New', grade: e0.condition && THRIFT_GRADES.includes(e0.condition) ? e0.condition : 'Like new'
+  };
+  const chips = (g, vals, cur, fmt) => '<div class="chips-wrap" data-g="' + g + '">' + vals.map(x => '<button type="button" class="fchip ' + (cur === x ? 'is-on' : '') + '" data-v="' + esc(x) + '">' + esc(fmt ? fmt(x) : x) + '</button>').join('') + '</div>';
+  const specsHTML = () => {
+    const cat = st.category, brands = (BRANDS_BY_CAT[cat] || []).concat(['Other']);
+    let h = '<label class="label">Brand' + (['Rackets', 'Shoes', 'Apparel'].includes(cat) ? '' : ' (optional)') + '</label>' + chips('brand', brands, st.brand) +
+      (st.brand === 'Other' ? '<input class="input mt-s" id="le-brand-other" maxlength="30" placeholder="Brand name" value="' + esc(st.brandOther) + '">' : '');
+    if (cat === 'Shoes') h += '<div class="form-row"><div><label class="label">Size (EU)</label><select class="input" id="le-size"><option value="">Choose…</option>' +
+        SHOE_SIZES.map(s => '<option value="' + s + '"' + (st.size === s ? ' selected' : '') + '>EU ' + s + '</option>').join('') + '</select>' +
+        '<p class="muted small mt-s">UK 8 ≈ EU 42 · US 9 ≈ EU 42.5</p></div><div><label class="label">For</label>' + chips('gender', GENDERS, st.gender) + '</div></div>';
+    if (cat === 'Apparel') h += '<label class="label">Size</label>' + chips('size', APPAREL_SIZES, st.size) + '<label class="label">For</label>' + chips('gender', GENDERS, st.gender);
+    if (cat === 'Rackets') h += '<label class="label">Grip size</label>' + chips('grip', GRIPS, st.grip, g => g + ' · ' + GRIP_INCH[g]);
+    return h;
+  };
+  const condHTML = () => '<label class="label">Condition</label>' +
+    '<div class="seg seg--sm" data-g="condType"><button type="button" class="seg__b fchip-like ' + (st.condType === 'New' ? 'is-on' : '') + '" data-v="New">New</button><button type="button" class="seg__b fchip-like ' + (st.condType === 'Thrift' ? 'is-on' : '') + '" data-v="Thrift">Thrift (pre-owned)</button></div>' +
+    (st.condType === 'Thrift' ? chips('grade', THRIFT_GRADES, st.grade) : '');
+  const readSpecs = () => {
+    const o = $('#le-brand-other'); if (o) st.brandOther = o.value.trim();
+    const s = $('#le-size'); if (s) st.size = s.value;
+  };
+  const paintSpecs = () => { readSpecs(); $('#le-specs').innerHTML = specsHTML(); };
+  const paintCond = () => { $('#le-cond').innerHTML = condHTML(); };
   const paintPhotos = () => {
     $('#le-photos').innerHTML = st.photos.map((p, i) => '<div class="ph"><img src="' + p + '" alt=""><button type="button" class="ph__x" data-i="' + i + '" aria-label="Remove photo">' + ico('close') + '</button>' + (i === 0 ? '<span class="ph__main">Cover</span>' : '') + '</div>').join('') +
       (st.photos.length < 4 ? '<button type="button" class="ph ph--add" id="le-add">' + ico('camera') + '<span>Add photo</span></button>' : '');
   };
   el.innerHTML = '<div class="page page--narrow">' + pageHead(editing ? 'Edit listing' : 'New listing', { back: true }) +
     '<label class="label">Photos (up to 4 — the first is the cover)</label><div class="photos" id="le-photos"></div>' +
-    '<label class="label">Title</label><input class="input" id="le-title" maxlength="70" placeholder="e.g. Wilson Pro Staff 97 v14, grip 3" value="' + esc(editing ? editing.title : '') + '">' +
-    '<label class="label">Category</label><div class="chips-wrap" data-g="category">' + SHOP_CATEGORIES.map(c => '<button type="button" class="fchip ' + (st.category === c ? 'is-on' : '') + '" data-v="' + c + '">' + c + '</button>').join('') + '</div>' +
-    '<label class="label">Condition</label><div class="chips-wrap" data-g="condition">' + CONDITIONS.map(c => '<button type="button" class="fchip ' + (st.condition === c ? 'is-on' : '') + '" data-v="' + c + '">' + c + '</button>').join('') + '</div>' +
+    '<label class="label">Title</label><input class="input" id="le-title" maxlength="70" placeholder="e.g. Wilson Pro Staff 97 v14" value="' + esc(e0.title || '') + '">' +
+    '<label class="label">Category</label>' + chips('category', SHOP_CATEGORIES, st.category) +
+    '<div id="le-specs"></div><div id="le-cond"></div>' +
     '<label class="label">Price (' + CURRENCY + ')</label><input class="input" id="le-price" type="number" inputmode="decimal" min="0" step="1" value="' + (editing ? editing.price : '') + '" placeholder="0">' +
-    '<label class="label">Description</label><textarea class="input" id="le-desc" rows="4" maxlength="800" placeholder="Size, grip, how long you\'ve used it, any marks…">' + esc(editing ? editing.description : '') + '</textarea>' +
+    '<label class="label">Description</label><textarea class="input" id="le-desc" rows="4" maxlength="800" placeholder="How long you\'ve used it, any marks, what\'s included…">' + esc(e0.description || '') + '</textarea>' +
     '<label class="label">Pickup / delivery</label><input class="input" id="le-del" maxlength="100" value="' + esc(editing ? editing.delivery : (v.address ? 'Pickup at ' + v.address : '')) + '" placeholder="e.g. Pickup in Osu or delivery within Accra">' +
     '<button class="btn btn--dark btn--block btn--lg mt" id="le-save">' + (editing ? 'Save changes' : 'Publish listing') + '</button></div>';
+  paintSpecs(); paintCond();
   if (editing) col('listings').doc(editing.id).collection('photos').doc('main').get().then(s => { st.photos = s.exists ? (s.data().photos || []) : editing.thumb ? [editing.thumb] : []; paintPhotos(); }).catch(() => paintPhotos());
   paintPhotos();
   const onClick = async (e) => {
-    const chip = e.target.closest('[data-g] .fchip');
-    if (chip) { const g = chip.parentElement.dataset.g; st[g] = chip.dataset.v; $$('[data-g=' + g + '] .fchip').forEach(x => x.classList.toggle('is-on', x === chip)); return; }
+    const chip = e.target.closest('[data-g] [data-v]');
+    if (chip) {
+      const g = chip.closest('[data-g]').dataset.g, val = chip.dataset.v;
+      readSpecs();
+      if (g === 'category') {
+        if (st.category !== val) { st.category = val; if (!knownBrand(st.brand, val) && st.brand !== 'Other') st.brand = ''; st.size = ''; st.grip = ''; }
+        $$('[data-g=category] .fchip').forEach(x => x.classList.toggle('is-on', x === chip)); paintSpecs(); return;
+      }
+      if (g === 'condType' || g === 'grade') { st[g] = val; paintCond(); return; }
+      st[g] = st[g] === val && g !== 'brand' ? '' : val; // tap again to clear size / grip / gender
+      paintSpecs(); return;
+    }
     const x = e.target.closest('.ph__x'); if (x) { st.photos.splice(Number(x.dataset.i), 1); paintPhotos(); return; }
     if (e.target.closest('#le-add')) {
       const f = await pickImage(); if (!f) return;
@@ -275,14 +437,23 @@ function mountListingEditor(el, params) {
       return;
     }
     if (e.target.closest('#le-save')) {
+      readSpecs();
       const title = $('#le-title').value.trim(), price = parseFloat($('#le-price').value);
+      const brand = st.brand === 'Other' ? st.brandOther : st.brand;
       if (title.length < 3) return toast('Add a title.', 'error');
+      if (['Rackets', 'Shoes', 'Apparel'].includes(st.category) && !brand) return toast('Choose the brand.', 'error');
+      if ((st.category === 'Shoes' || st.category === 'Apparel') && !st.size) return toast('Choose the size.', 'error');
       if (isNaN(price) || price < 0) return toast('Enter a price.', 'error');
       if (!st.photos.length) return toast('Add at least one photo.', 'error');
+      const keepSize = st.category === 'Shoes' || st.category === 'Apparel';
       await busy(e.target.closest('#le-save'), async () => {
         try {
           const thumb = await compressDataUrl(st.photos[0], 360, 0.7);
-          const data = { title, titleLower: title.toLowerCase(), category: st.category, condition: st.condition, price: Math.round(price * 100) / 100,
+          const data = { title, titleLower: title.toLowerCase(), category: st.category,
+            brand: brand || '', size: keepSize ? st.size : '', sizeNum: st.category === 'Shoes' ? parseFloat(st.size) || null : null,
+            grip: st.category === 'Rackets' ? st.grip : '', gender: keepSize ? st.gender : '',
+            condType: st.condType, condition: st.condType === 'New' ? 'New' : st.grade,
+            price: Math.round(price * 100) / 100,
             description: $('#le-desc').value.trim(), delivery: $('#le-del').value.trim(), thumb, photoCount: st.photos.length,
             lat: v.lat != null ? v.lat : null, lng: v.lng != null ? v.lng : null, updatedAt: FV.serverTimestamp() };
           let id = editing && editing.id;
@@ -312,7 +483,46 @@ function compressDataUrl(dataUrl, maxSide, quality) {
 }
 
 Object.assign(ACT, {
-  'shop-cat': (el) => { SHOP.cat = el.dataset.v; renderRoute(); },
+  'shop-set': (el) => {
+    const f = el.dataset.f, v = el.dataset.v;
+    if (f === 'cat') { SHOP.cat = v; SHOP.brand = SHOP.size = SHOP.grip = SHOP.gender = 'All'; }
+    else SHOP[f] = SHOP[f] === v && f !== 'cond' ? 'All' : v; // tap a chosen chip again to clear it
+    if (el.dataset.specs) { SHOP.specs = true; SHOP.view = 'grid'; }
+    if (SHOP_REDRAW) SHOP_REDRAW(); else navigate('#/shop');
+  },
+  'shop-specs': () => { SHOP.specs = !SHOP.specs; if (SHOP_REDRAW) SHOP_REDRAW(); },
+  'shop-saved': () => { SHOP.saved = !SHOP.saved; if (SHOP_REDRAW) SHOP_REDRAW(); },
+  'shop-view': () => { SHOP.view = SHOP.view === 'grid' ? 'group' : 'grid'; if (SHOP_REDRAW) SHOP_REDRAW(); },
+  'shop-clear': (el) => {
+    SHOP.brand = SHOP.size = SHOP.grip = SHOP.gender = SHOP.price = 'All';
+    if (el.dataset.all) { SHOP.cat = SHOP.cond = 'All'; SHOP.q = ''; SHOP.saved = false; }
+    if (SHOP_REDRAW) SHOP_REDRAW();
+  },
+  'item-save': async (el) => {
+    const id = el.dataset.id, on = isSaved(id);
+    try {
+      await col('players').doc(S.me.uid).update({ saved: on ? FV.arrayRemove(id) : FV.arrayUnion(id) });
+      toast(on ? 'Removed from saved' : 'Saved — find it under Shop → Saved', on ? '' : 'ok');
+    } catch (e) { toast(friendlyError(e), 'error'); }
+  },
+  'item-offer': (el) => {
+    const l = listingById(el.dataset.id); if (!l) return;
+    if (isBlocked(l.sellerId)) return toast('You can\'t message this seller.', 'error');
+    const m = openSheet('<h3 class="sheet-title">Make an offer</h3><p class="sheet-sub">' + esc(l.title) + ' · listed at ' + money(l.price) + '. The seller gets your offer in chat.</p>' +
+      '<label class="label">Your offer (' + CURRENCY + ')</label><input class="input" id="of-price" type="number" inputmode="decimal" min="1" value="' + Math.round(l.price * 0.9) + '">' +
+      '<label class="label">Message (optional)</label><input class="input" id="of-note" maxlength="140" placeholder="e.g. Can pick up today in Osu">' +
+      '<button class="btn btn--dark btn--block btn--lg mt" id="of-go">Send offer</button>');
+    $('#of-go', m.el).onclick = (e) => busy(e.currentTarget, async () => {
+      const p = parseFloat($('#of-price', m.el).value);
+      if (!(p > 0)) return toast('Enter your offer.', 'error');
+      try {
+        const chatId = await ensureChat(l.sellerId);
+        const note = $('#of-note', m.el).value.trim();
+        await sendMessage(chatId, '💰 Offer for “' + l.title + '”: ' + money(p) + ' (listed at ' + money(l.price) + ')' + (note ? ' — ' + note : ''));
+        m.close(); toast('Offer sent', 'ok'); navigate('#/chat/' + chatId);
+      } catch (err) { toast(friendlyError(err), 'error'); }
+    });
+  },
   'item-contact': async (el) => {
     const l = listingById(el.dataset.id); if (!l) return;
     if (isBlocked(l.sellerId)) return toast('You can\'t message this seller.', 'error');
@@ -406,7 +616,8 @@ function mountIdCard(el) {
       '<div class="idcard" id="idcard"><div class="idcard__inner">' +
         '<div class="idcard__top"><div class="idcard__brand"><span class="dot"></span>RUBIX TENNIS</div><span class="idcard__tag">' + esc(idRole(p)) + '</span></div>' +
         '<div class="idcard__body"><div class="idcard__photo">' + avatarHTML(p, 'lg') + '</div><div class="grow"><div class="idcard__name">' + esc(p.name) + '</div>' +
-          '<div class="idcard__no">' + memberNo(p.uid) + '</div><div class="idcard__loc">' + esc(p.city || '') + (p.region ? ' · ' + esc(p.region) : '') + '</div></div></div>' +
+          '<div class="idcard__no">' + memberNo(p.uid) + '</div><div class="idcard__loc">' + esc(p.city || '') + (p.region ? ' · ' + esc(p.region) : '') + '</div>' +
+          (communitiesOf(p.uid).length ? '<div class="idcard__loc">' + esc(communitiesOf(p.uid).map(c => c.name).join(' · ')) + '</div>' : '') + '</div></div>' +
         '<div class="idcard__qr">' + qrSVG(link) + '</div>' +
         '<div class="idcard__grid"><div class="idcard__cell"><span>NTRP</span><b>' + esc(p.level) + '</b></div><div class="idcard__cell"><span>Rating</span><b>' + ratingOf(p.uid) + '</b></div>' +
           '<div class="idcard__cell"><span>Plays</span><b>' + esc((p.hand || 'R')[0]) + 'H · ' + esc(p.surface || '') + '</b></div><div class="idcard__cell"><span>Since</span><b>' + since + '</b></div></div>' +
@@ -418,7 +629,7 @@ function mountIdCard(el) {
     '</div>';
   };
   draw();
-  return onData(k => { if (['players', 'matches', 'vendors'].includes(k)) draw(); });
+  return onData(k => { if (['players', 'matches', 'vendors', 'communities'].includes(k)) draw(); });
 }
 function idCardCanvas() {
   const p = S.me, link = profileLink(p.uid), m = qrMatrix(link);
@@ -470,7 +681,7 @@ function loadScript(src) {
   });
 }
 function handleScanned(text) {
-  const m = String(text).match(/#\/(player|item|match|seller)\/([\w-]+)/);
+  const m = String(text).match(/#\/(player|item|match|seller|club)\/([\w-]+)/);
   if (!m) { toast('That isn\'t a RUBIX code.', 'error'); return false; }
   navigate('#/' + m[1] + '/' + m[2]);
   return true;

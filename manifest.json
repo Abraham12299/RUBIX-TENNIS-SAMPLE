@@ -1,7 +1,7 @@
 {
   "name": "RUBIX TENNIS",
   "short_name": "RUBIX",
-  "description": "Find hitting partners and coaches near you, chat, and score matches live.",
+  "description": "Find hitting partners and coaches near you, join your tennis community, buy gear and score matches live.",
   "id": "./",
   "start_url": "./index.html#/discover",
   "scope": "./",

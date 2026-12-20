@@ -27,7 +27,10 @@ const ROUTES = [
   [/^#\/sell\/edit\/([\w-]+)$/, (el, m) => mountListingEditor(el, { id: m[1] }), { tab: 'shop' }],
   [/^#\/id$/, (el) => mountIdCard(el), { tab: 'me' }],
   [/^#\/coach$/, (el) => mountCoach(el), { tab: 'me' }],
-  [/^#\/meet\/([\w-]+)$/, (el, m) => mountMeet(el, { id: m[1] }), { tab: 'discover', full: true }]
+  [/^#\/meet\/([\w-]+)$/, (el, m) => mountMeet(el, { id: m[1] }), { tab: 'discover', full: true }],
+  [/^#\/privacy$/, (el) => mountPrivacy(el), { tab: 'me' }],
+  [/^#\/communities$/, (el) => mountClubs(el), { tab: 'community' }],
+  [/^#\/club\/([\w-]+)$/, (el, m) => mountClub(el, { id: m[1] }), { tab: 'community' }]
 ];
 const TABS = [
   { id: 'discover', label: 'Discover', icon: 'pin', to: '#/discover' },
@@ -42,6 +45,7 @@ const TOP_LINKS = [
   { id: 'rankings', label: 'Rankings', to: '#/rankings' },
   { id: 'chats', label: 'Chats', to: '#/chats' },
   { id: 'shop', label: 'Shop', to: '#/shop' },
+  { id: 'community', label: 'Community', to: '#/communities' },
   { id: 'feed', label: 'Feed', to: '#/feed' },
   { id: 'courts', label: 'Courts', to: '#/courts' }
 ];
@@ -87,7 +91,8 @@ function paintNav() {
   const unread = unreadChats();
   const confirms = pendingConfirmations().length;
   const badge = (id) => {
-    const n = id === 'chats' ? unread : id === 'live' ? confirms : 0;
+    const conf = id === 'live' ? pendingConfirmations().map(m => m.id) : [];
+    const n = id === 'chats' ? unread : id === 'live' ? confirms + (typeof pendingReviews === 'function' ? pendingReviews(REVIEW_AUTO_MS).filter(x => !conf.includes(x.id)).length : 0) : 0;
     return n ? '<span class="nbadge">' + (n > 9 ? '9+' : n) + '</span>' : '';
   };
   $('#tabbar').innerHTML = TABS.map(t => '<button class="tab ' + (currentTab === t.id ? 'is-on' : '') + '" data-act="nav" data-to="' + t.to + '"><span class="tab__i">' + ico(t.icon) + badge(t.id) + '</span><span>' + t.label + '</span></button>').join('');
@@ -160,7 +165,7 @@ async function finishOnboarding(btn) {
       S.me = { ...doc, uid: S.user.uid };
       OB.d = null; OB.step = 1;
       toast('Welcome to RUBIX, ' + d.name.split(' ')[0] + ' 🎾', 'ok');
-      enterApp(/^#\/(player|item|seller|match)\//.test(BOOT_HASH) ? BOOT_HASH : '#/discover');
+      enterApp(/^#\/(player|item|seller|match|club)\//.test(BOOT_HASH) ? BOOT_HASH : '#/discover');
     } catch (e) { toast(friendlyError(e), 'error'); }
   });
 }
@@ -215,9 +220,12 @@ onData((kind) => {
     const p = r && playerById(r.acceptedBy);
     toast((p ? firstName(p) : 'A player') + ' accepted your request! 🎾', 'ok');
     beep();
+    if (typeof alertUser === 'function') alertUser('Matched! · RUBIX', (p ? p.name : 'A player') + ' accepted your request', 'acc-' + r.id, '#/discover');
     paintFlowBanner();
   }
   if (kind === 'players' && S.me.banned && !document.body.classList.contains('route-banned')) renderRoute();
+  if (['matches', 'reviews', 'meetups'].includes(kind) && typeof maybeAutoReview === 'function') maybeAutoReview();
+  if (kind === 'reviews' || kind === 'meetups') paintNav();
 });
 
 /* ---------------- boot ---------------- */

@@ -83,7 +83,8 @@ async function setAvailable(on) {
     S.available = true;
     await writePresence(true);
     startWatching();
-    toast("You're available — nearby players can see you", 'ok');
+    toast("You're available — keep RUBIX open to get requests", 'ok');
+    if (typeof askAlerts === 'function' && 'Notification' in window && Notification.permission === 'default') setTimeout(() => askAlerts(true), 800);
   } else {
     S.available = false;
     stopWatching();
@@ -237,8 +238,11 @@ function renderIncoming() {
   const list = incomingRequests().filter(r => !DISC.snoozed.has(r.id));
   const r = list[0];
   if (!r) { root.innerHTML = ''; return; }
-  if (!DISC.seenIncoming.has(r.id)) { DISC.seenIncoming.add(r.id); beep(); }
   const from = playerById(r.fromId) || { uid: r.fromId, name: r.fromName };
+  if (!DISC.seenIncoming.has(r.id)) {
+    DISC.seenIncoming.add(r.id); beep();
+    if (typeof alertUser === 'function') alertUser(r.toId ? 'Invite to play · RUBIX' : 'New play request · RUBIX', (from.name || 'A player') + ' · ' + r.type + ' · ' + (WHEN_LABEL[r.when] || ''), 'req-' + r.id, '#/discover');
+  }
   const d = haversineKm(S.myLoc, r.lat != null ? r : null);
   const minsLeft = Math.max(0, Math.round((toMs(r.expiresAt) - nowMs()) / 60000));
   root.innerHTML =
@@ -283,7 +287,7 @@ function mountDiscover(el) {
   if (!S.myLoc && !S.locDenied) getLocation(false).then(loc => { if (loc && DISC.map) DISC.map.setView([loc.lat, loc.lng], 14); });
 
   const off = onData(kind => {
-    if (['players', 'presence', 'myLoc', 'courts', 'tick', 'matches', 'vendors', 'listings', 'coaches'].includes(kind)) { refreshMarkers(); renderPanel(); renderAvailPill(); }
+    if (['players', 'presence', 'myLoc', 'courts', 'tick', 'matches', 'vendors', 'listings', 'coaches', 'communities'].includes(kind)) { refreshMarkers(); renderPanel(); renderAvailPill(); }
     if (kind === 'myRequests' || kind === 'requests' || kind.startsWith('accepted:')) { renderPanel(); refreshRadar(); }
   });
   return () => { off(); if (DISC.map) { DISC.map.remove(); DISC.map = null; } DISC.markers.clear(); DISC.meMarker = null; DISC.radar = null; };
@@ -543,11 +547,20 @@ function homePanel() {
       '<button class="quick__b" data-act="start-match"><span class="quick__i">' + ico('trophy') + '</span>Score a match</button>' +
       '<button class="quick__b" data-act="disc-filter" data-v="shop"><span class="quick__i">' + ico('bag') + '</span>Shop</button>' +
     '</div>' +
+    clubChipHTML() +
     (best ? '<button class="ai-chip" data-act="disc-select" data-type="player" data-id="' + best.p.uid + '">' + ico('bolt', 'ico--xs') + ' <b>' + best.s + '% match</b> · ' + esc(best.p.name) + (isAvailable(best.p.uid) ? ' is available' : '') + '</button>' : '') +
     '<div class="seg seg--sm">' +
       [['players', 'Players'], ['courts', 'Courts'], ['shop', 'Shop'], ['live', 'Live']].map(([v, l]) => '<button class="seg__b ' + (f === v ? 'is-on' : '') + '" data-act="disc-filter" data-v="' + v + '">' + l + '</button>').join('') +
     '</div>' +
     '<div class="list">' + list + '</div>';
+}
+function clubChipHTML() {
+  const mine = communitiesOf(S.me.uid);
+  if (!mine.length) return '';
+  const c = mine.map(x => ({ x, n: nextSlot(x) })).sort((a, b) => (a.n ? a.n.inMin : 1e9) - (b.n ? b.n.inMin : 1e9))[0].x;
+  const online = (c.memberIds || []).filter(u => u !== S.me.uid && isAvailable(u)).length;
+  return '<button class="club-chip" data-act="nav" data-to="#/club/' + c.id + '">' + commLogoHTML(c, 'xs') + '<span class="grow"><b>' + esc(c.name) + '</b><small>' +
+    (nextSlotText(c) ? 'Next: ' + esc(nextSlotText(c)) : (c.memberIds || []).length + ' members') + (online ? ' · ' + online + ' available now' : '') + '</small></span>' + ico('chev') + '</button>';
 }
 function playerRow(p, d, avail) {
   const ms = matchScore(S.me, p);
@@ -571,7 +584,7 @@ function listingRow(l, d) {
   return '<div class="row" data-act="nav" data-to="#/item/' + l.id + '">' +
     '<div class="thumb">' + (l.thumb ? '<img src="' + esc(l.thumb) + '" alt="" loading="lazy">' : ico('bag')) + '</div>' +
     '<div class="row__main"><div class="row__t">' + esc(l.title) + (l.status === 'reserved' ? '<span class="badge badge--amber">Reserved</span>' : '') + '</div>' +
-    '<div class="row__s">' + esc(l.condition || '') + ' · ' + esc(v.businessName || 'Vendor') + (d != null ? ' · ' + fmtKm(d) : '') + '</div></div>' +
+    '<div class="row__s">' + esc(condLabel(l)) + (listingSpecs(l) ? ' · ' + esc(listingSpecs(l)) : '') + ' · ' + esc(v.businessName || 'Vendor') + (d != null ? ' · ' + fmtKm(d) : '') + '</div></div>' +
     '<b class="price">' + money(l.price) + '</b></div>';
 }
 function miniMatchRow(m) {
@@ -770,5 +783,11 @@ Object.assign(window.ACT = window.ACT || {}, {
   'req-accept': (el) => busy(el, () => acceptRequest(el.dataset.id)),
   'req-decline': (el) => declineRequest(el.dataset.id),
   'req-later': (el) => { DISC.snoozed.add(el.dataset.id); renderIncoming(); toast('Hidden — find it again from the Discover panel'); },
-  'match-dismiss': (el) => dismissMatch(el.dataset.id)
+  'match-dismiss': (el) => {
+    const r = S.myRequests.find(x => x.id === el.dataset.id);
+    dismissMatch(el.dataset.id);
+    const other = r && (r.acceptedBy || r.toId);
+    const scored = other && S.matches.some(m => [m.p1, m.p2].includes(other) && [m.p1, m.p2].includes(S.me.uid) && toMs(m.createdAt) >= toMs(r.acceptedAt) - 3600000);
+    if (other && !scored && !S.myReviews.get(r.id)) openReview({ kind: 'meet', id: r.id, other });
+  }
 });

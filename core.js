@@ -28,7 +28,8 @@ const COL = {
   players: 'rubix_players', presence: 'rubix_presence', requests: 'rubix_requests',
   chats: 'rubix_chats', matches: 'rubix_matches', courts: 'rubix_courts',
   posts: 'rubix_posts', reports: 'rubix_reports',
-  vendors: 'rubix_vendors', listings: 'rubix_listings', coaches: 'rubix_coaches', meetups: 'rubix_meetups'
+  vendors: 'rubix_vendors', listings: 'rubix_listings', coaches: 'rubix_coaches', meetups: 'rubix_meetups',
+  reviews: 'rubix_reviews', communities: 'rubix_communities'
 };
 const col = (k) => db.collection(COL[k]);
 
@@ -40,8 +41,25 @@ const SURFACES = ['Hard','Clay','Grass','Indoor'];
 const PLAYSTYLES = ['Baseliner','Serve & Volley','All-Court','Counterpuncher','Big Server','Doubles Specialist'];
 const INTERESTS = ['Singles','Doubles','Social','Coaching','Competitive','Training'];
 const CURRENCY = 'GH₵';
-const SHOP_CATEGORIES = ['Rackets', 'Shoes', 'Bags', 'Strings', 'Balls', 'Apparel', 'Accessories', 'Other'];
+const SHOP_CATEGORIES = ['Rackets', 'Shoes', 'Apparel', 'Bags', 'Strings', 'Balls', 'Accessories', 'Other'];
 const CONDITIONS = ['New', 'Like new', 'Good', 'Fair'];
+/* Shop specs. Condition is "New" or "Thrift" (pre-owned, graded Like new / Good / Fair). */
+const THRIFT_GRADES = ['Like new', 'Good', 'Fair'];
+const BRANDS_BY_CAT = {
+  Rackets: ['Wilson', 'Head', 'Babolat', 'Yonex', 'Prince', 'Tecnifibre', 'Dunlop'],
+  Shoes: ['Nike', 'Adidas', 'Asics', 'New Balance', 'Babolat', 'Head', 'Wilson', 'K-Swiss', 'Lotto', 'Diadora', 'Fila', 'Puma', 'Yonex'],
+  Apparel: ['Nike', 'Adidas', 'Lacoste', 'Under Armour', 'Puma', 'Fila', 'Asics', 'New Balance', 'Head', 'Wilson', 'Babolat', 'Yonex'],
+  Bags: ['Wilson', 'Head', 'Babolat', 'Yonex', 'Nike', 'Adidas', 'Tecnifibre'],
+  Strings: ['Luxilon', 'Solinco', 'Babolat', 'Wilson', 'Head', 'Tecnifibre', 'Yonex', 'Prince'],
+  Balls: ['Wilson', 'Head', 'Dunlop', 'Babolat', 'Slazenger', 'Penn', 'Tecnifibre'],
+  Accessories: ['Wilson', 'Head', 'Babolat', 'Yonex', 'Nike', 'Adidas', 'Tourna'],
+  Other: []
+};
+const SHOE_SIZES = (() => { const a = []; for (let s = 35; s <= 48; s += 0.5) a.push(String(s)); return a; })(); // EU sizes
+const APPAREL_SIZES = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL', 'Kids'];
+const GRIPS = ['G0', 'G1', 'G2', 'G3', 'G4', 'G5'];
+const GRIP_INCH = { G0: '4"', G1: '4 1/8"', G2: '4 1/4"', G3: '4 3/8"', G4: '4 1/2"', G5: '4 5/8"' };
+const GENDERS = ['Men', 'Women', 'Unisex', 'Kids'];
 /* Chats, messages, posts and comments disappear after 30 days.
    Each one carries an expireAt date; a Firestore TTL policy deletes it (see README),
    and the app also hides anything older than 30 days straight away. */
@@ -107,6 +125,10 @@ const ICONS = {
   scan:'<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M4 12h16"/>',
   tag:'<path d="M3.5 12.5V4.5a1 1 0 0 1 1-1h8l8 8-9 9-8-8Z"/><circle cx="8.5" cy="8.5" r="1.5"/>',
   download:'<path d="M12 4v11M7 10.5 12 15.5l5-5M4.5 19.5h15"/>',
+  filter:'<path d="M3.5 5.5h17l-6.5 7.5v5.5l-4 2v-7.5l-6.5-7.5Z"/>',
+  upload:'<path d="M12 15.5V4.5M7 9l5-5 5 5M4.5 19.5h15"/>',
+  grid:'<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/>',
+  layers:'<path d="m12 3.5 9 5-9 5-9-5 9-5Z"/><path d="m3 13.5 9 5 9-5"/>',
   store:'<path d="M4 9.5 5.5 4h13L20 9.5M4 9.5h16M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0M5.5 12v8.5h13V12M10 20.5v-5h4v5"/>',
   google:'<path d="M21.6 12.2c0-.7-.1-1.4-.2-2H12v3.9h5.4a4.6 4.6 0 0 1-2 3v2.5h3.2c1.9-1.7 3-4.3 3-7.4Z" fill="#4285F4" stroke="none"/><path d="M12 22c2.7 0 5-.9 6.6-2.4l-3.2-2.5c-.9.6-2 1-3.4 1-2.6 0-4.8-1.8-5.6-4.1H3.1v2.6A10 10 0 0 0 12 22Z" fill="#34A853" stroke="none"/><path d="M6.4 14c-.2-.6-.3-1.3-.3-2s.1-1.4.3-2V7.4H3.1a10 10 0 0 0 0 9.2L6.4 14Z" fill="#FBBC05" stroke="none"/><path d="M12 5.9c1.5 0 2.8.5 3.8 1.5l2.9-2.9A10 10 0 0 0 3.1 7.4L6.4 10c.8-2.3 3-4.1 5.6-4.1Z" fill="#EA4335" stroke="none"/>'
 };
@@ -269,6 +291,8 @@ const S = {
   courts: [],
   dukeClub: null,
   vendors: new Map(),  // uid -> vendor application/profile
+  communities: [],     // all communities (pending ones are only acted on by their head and admins)
+  myReviews: new Map(),// sourceId (match or request id) -> my review
   coaches: new Map(),  // uid -> coach application/profile
   dukeCoaches: [],     // DUKETENNIS coaches (booking contacts for the club court)
   listings: [],
@@ -324,9 +348,18 @@ function startData() {
     emit('matches');
   }, warn('matches')));
 
+  let chatsSeen = null;
   add(col('chats').where('participants', 'array-contains', uid).onSnapshot(snap => {
     S.chats = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(c => isFresh(c.updatedAt))
       .sort((a, b) => toMs(b.updatedAt) - toMs(a.updatedAt));
+    const now = new Map(S.chats.map(c => [c.id, toMs(c.updatedAt)]));
+    if (chatsSeen && typeof alertUser === 'function') S.chats.forEach(c => {
+      if (c.lastSenderId && c.lastSenderId !== uid && toMs(c.updatedAt) > (chatsSeen.get(c.id) || 0)) {
+        const p = playerById(c.lastSenderId);
+        alertUser((p ? firstName(p) : 'New message') + ' · RUBIX', c.lastMessage || 'New message', 'chat-' + c.id, '#/chat/' + c.id);
+      }
+    });
+    chatsSeen = now;
     emit('chats');
   }, warn('chats')));
 
@@ -364,6 +397,18 @@ function startData() {
     S.ready.coaches = true;
     emit('coaches');
   }, warn('coaches')));
+
+  add(col('communities').onSnapshot(snap => {
+    S.communities = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    S.ready.communities = true;
+    emit('communities');
+  }, warn('communities')));
+
+  add(col('reviews').where('reviewerId', '==', uid).onSnapshot(snap => {
+    S.myReviews = new Map(snap.docs.map(d => [d.data().sourceId, { id: d.id, ...d.data() }]));
+    S.ready.myReviews = true;
+    emit('reviews');
+  }, warn('reviews')));
 
   // DUKETENNIS coaches for the club court's booking card (read-only, from the shared users list)
   db.collection('users').where('email', 'in', Object.keys(DUKE_COACH_EMAILS)).get().then(s => {
@@ -411,6 +456,21 @@ function activeListings() {
   return S.listings.filter(l => (l.status === 'active' || l.status === 'reserved') && isVendor(l.sellerId) && !isBlocked(l.sellerId));
 }
 function listingById(id) { return S.listings.find(l => l.id === id) || null; }
+function condType(l) { return l.condType || (!l.condition || l.condition === 'New' ? 'New' : 'Thrift'); } // older listings: anything not "New" is thrift
+function isSaved(id) { return !!(S.me && (S.me.saved || []).includes(id)); }
+
+/* ---------- communities ---------- */
+function communityById(id) { return S.communities.find(c => c.id === id) || null; }
+function approvedCommunities() { return S.communities.filter(c => c.status === 'approved'); }
+function communitiesOf(uid) { return approvedCommunities().filter(c => (c.memberIds || []).includes(uid)); }
+function commRole(c, uid) {
+  if (!c || !uid) return null;
+  if (c.headId === uid) return 'head';
+  if ((c.assistants || []).includes(uid)) return 'assistant';
+  if ((c.memberIds || []).includes(uid)) return 'member';
+  return null;
+}
+function isCommStaff(c, uid) { const r = commRole(c, uid || (S.me && S.me.uid)); return c && c.status === 'approved' && (r === 'head' || r === 'assistant'); }
 
 /* ---------- coaches ---------- */
 function coachOf(uid) { return S.coaches.get(uid) || null; }
@@ -628,6 +688,7 @@ function gateHTML(mode) {
         '</div>' +
       '</div>' +
       '<div class="gate__foot">SAME LOGIN AS DUKETENNIS · NO ADS · EVER</div>' +
+      '<p class="gate__legal">By continuing you agree to the <button class="link" data-act="privacy-open">Privacy &amp; Terms</button>.</p>' +
     '</div>' +
   '</div>';
 }
@@ -713,6 +774,7 @@ function onboardingHTML() {
         (d.bio ? '<p class="bio">' + esc(d.bio) + '</p>' : '') +
         '<div class="badges">' + d.playstyle.concat(d.interests).map(x => '<span class="badge">' + esc(x) + '</span>').join('') + '</div>' +
       '</div>';
+    body += '<p class="muted small mt">By publishing you confirm you are ' + (typeof MIN_AGE !== 'undefined' ? MIN_AGE : 16) + ' or older (or have a parent\'s permission) and agree to the <button type="button" class="link" data-act="privacy-open">Privacy &amp; Terms</button>.</p>';
     foot = '<button class="btn btn--ghost" data-act="ob-back">Edit</button><button class="btn btn--primary" data-act="ob-finish">Publish my profile</button>';
   }
   return '<div class="onboard"><div class="onboard__inner"><div class="ob-prog">' + prog + '</div><div class="onboard__body">' + body + '</div><div class="onboard__foot">' + foot + '</div></div></div>';

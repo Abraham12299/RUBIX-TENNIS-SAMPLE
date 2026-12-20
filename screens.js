@@ -46,8 +46,10 @@ function mountLive(el) {
     const live = watchableLive().filter(m => m.p1 !== me && m.p2 !== me);
     const recent = S.matches.filter(m => m.status === 'verified').sort((a, b) => toMs(b.finishedAt) - toMs(a.finishedAt)).slice(0, 18);
     const waiting = S.matches.filter(m => m.status === 'awaiting_confirm' && m.reportedBy === me);
+    const toReview = typeof pendingReviews === 'function' ? pendingReviews().filter(x => !(x.kind === 'match' && confirm.some(c => c.id === x.id))) : [];
     el.innerHTML = '<div class="page">' +
       pageHead('Live', { right: '<button class="btn btn--dark btn--sm" data-act="start-match">' + ico('plus') + ' Score a match</button>' }) +
+      reviewCardsHTML(toReview) +
       (confirm.length ? '<div class="sec">Confirm your results <small>' + confirm.length + '</small></div><div class="grid-cards">' +
         confirm.map(m => '<div class="card card--pad">' + scoreboardHTML(m, { link: true }) +
           '<div class="btn-row mt-s"><button class="btn btn--ghost" data-act="match-dispute" data-id="' + m.id + '">Dispute</button><button class="btn btn--primary" data-act="match-confirm" data-id="' + m.id + '">Confirm result</button></div></div>').join('') + '</div>' : '') +
@@ -61,7 +63,7 @@ function mountLive(el) {
     '</div>';
   };
   draw();
-  return onData(k => { if (['matches', 'players', 'tick'].includes(k)) draw(); });
+  return onData(k => { if (['matches', 'players', 'tick', 'reviews', 'meetups'].includes(k)) draw(); });
 }
 
 function mountMatch(el, params) {
@@ -92,6 +94,10 @@ function mountMatch(el, params) {
     } else if (m.status === 'disputed') {
       controls = '<div class="notice notice--red">This result was disputed and does not count. Talk it over in chat and log the correct score.</div>';
     }
+    if (mine && ['verified', 'awaiting_confirm', 'disputed'].includes(m.status)) {
+      const rv = S.myReviews.get(m.id), opp = m.p1 === me ? m.p2 : m.p1;
+      controls += '<button class="btn btn--ghost btn--block mt-s" data-act="review-open" data-kind="match" data-id="' + m.id + '" data-other="' + opp + '">' + ico('star') + ' ' + (rv ? 'Your review: ' + rv.stars + '★ · edit' : 'Rate ' + esc(names[m.p1 === me ? 1 : 0])) + '</button>';
+    }
     el.innerHTML = '<div class="page page--narrow">' +
       pageHead('Match', { back: true, right: '<button class="icon-btn" data-act="share-match" data-id="' + m.id + '" aria-label="Share">' + ico('share') + '</button>' }) +
       scoreboardHTML(m, { big: true }) + controls +
@@ -102,9 +108,13 @@ function mountMatch(el, params) {
     '</div>';
   };
   draw();
-  return onData(k => { if (k === 'matches' || k === 'players' || k === 'tick') draw(); });
+  return onData(k => { if (k === 'matches' || k === 'players' || k === 'tick' || k === 'reviews') draw(); });
 }
 
+function reviewAfter(matchId) {
+  const m = S.matches.find(x => x.id === matchId);
+  if (m && !S.myReviews.get(matchId)) setTimeout(() => openReview({ kind: 'match', id: matchId, other: m.p1 === S.me.uid ? m.p2 : m.p1 }), 500);
+}
 async function matchTx(id, mutate) {
   const ref = col('matches').doc(id);
   let out = null;
@@ -156,6 +166,7 @@ function openStartMatch(opts) {
     $('#sm-live', m.el).hidden = st.mode !== 'live'; $('#sm-log', m.el).hidden = st.mode !== 'log';
     $('#sm-go', m.el).textContent = st.mode === 'live' ? 'Start live scoring' : 'Submit result';
   });
+  if (opts.mode === 'log') $('[data-mode=log]', m.el).click();
   $('#sm-go', m.el).onclick = (e) => busy(e.currentTarget, async () => {
     if (!st.opp) return toast('Choose your opponent.', 'error');
     const opp = playerById(st.opp);
@@ -173,6 +184,7 @@ function openStartMatch(opts) {
         if (won === lost) return toast('The score needs a winner.', 'error');
         const ref = await col('matches').add({ ...base, sets: sets.map(([a, b]) => ({ a, b })), ptsA: 0, ptsB: 0, tiebreak: false, server: 0, bestOf: sets.length >= 4 ? 5 : 3, winner: won > lost ? 0 : 1, status: 'awaiting_confirm', reportedBy: S.me.uid, finishedAt: FV.serverTimestamp() });
         m.close(); toast('Result sent to ' + firstName(opp) + ' to confirm', 'ok'); navigate('#/match/' + ref.id);
+        setTimeout(() => openReview({ kind: 'match', id: ref.id, other: opp.uid }), 700);
       }
     } catch (err) { toast(friendlyError(err), 'error'); }
   });
@@ -183,7 +195,10 @@ Object.assign(ACT, {
   'match-point': async (el) => {
     try {
       const r = await matchTx(el.dataset.id, s => scorePoint(s, Number(el.dataset.p)));
-      if (r && r.after.finished) toast('Game, set and match! Sent to your opponent to confirm.', 'ok');
+      if (r && r.after.finished) {
+        toast('Game, set and match! Sent to your opponent to confirm.', 'ok');
+        const md = r.data; setTimeout(() => openReview({ kind: 'match', id: el.dataset.id, other: md.p1 === S.me.uid ? md.p2 : md.p1 }), 900);
+      }
     } catch (e) { toast(friendlyError(e), 'error'); }
   },
   'match-server': (el) => matchTx(el.dataset.id, s => ({ ...s, server: 1 - s.server })).catch(e => toast(friendlyError(e), 'error')),
@@ -213,16 +228,17 @@ Object.assign(ACT, {
         if (w === 'none') await col('matches').doc(m.id).update({ status: 'abandoned', updatedAt: FV.serverTimestamp() });
         else await matchTx(m.id, s => ({ ...s, finished: true, winner: (w === 'me') === iAmP1 ? 0 : 1 }));
         sh.close();
+        if (w !== 'none') setTimeout(() => openReview({ kind: 'match', id: m.id, other: iAmP1 ? m.p2 : m.p1 }), 600);
       } catch (err) { toast(friendlyError(err), 'error'); }
     });
   },
   'match-confirm': async (el) => {
-    try { await col('matches').doc(el.dataset.id).update({ status: 'verified', confirmedBy: S.me.uid, confirmedAt: FV.serverTimestamp(), updatedAt: FV.serverTimestamp() }); toast('Result confirmed — ratings updated', 'ok'); }
+    try { await col('matches').doc(el.dataset.id).update({ status: 'verified', confirmedBy: S.me.uid, confirmedAt: FV.serverTimestamp(), updatedAt: FV.serverTimestamp() }); toast('Result confirmed — ratings updated', 'ok'); reviewAfter(el.dataset.id); }
     catch (e) { toast(friendlyError(e), 'error'); }
   },
   'match-dispute': async (el) => {
     if (!(await confirmSheet('Dispute this result?', 'It won\'t count towards rankings.', 'Dispute', true))) return;
-    try { await col('matches').doc(el.dataset.id).update({ status: 'disputed', confirmedBy: S.me.uid, confirmedAt: FV.serverTimestamp(), updatedAt: FV.serverTimestamp() }); }
+    try { await col('matches').doc(el.dataset.id).update({ status: 'disputed', confirmedBy: S.me.uid, confirmedAt: FV.serverTimestamp(), updatedAt: FV.serverTimestamp() }); reviewAfter(el.dataset.id); }
     catch (e) { toast(friendlyError(e), 'error'); }
   },
   'match-withdraw': async (el) => {
@@ -333,13 +349,17 @@ ACT['message'] = async (el, e) => {
 /* ============================================================
    RANKINGS (Elo from verified matches + admin-managed national team)
    ============================================================ */
-const RK = { list: 'general', q: '', region: 'All', level: 'All' };
+const RK = { list: 'general', q: '', region: 'All', level: 'All', club: null };
 function mountRankings(el) {
   const draw = () => {
     const regions = ['All'].concat(Array.from(new Set(Array.from(S.players.values()).map(p => p.region).filter(Boolean))).sort());
     const levels = ['All', '≤3.0', '3.5', '4.0', '4.5', '5.0+'];
+    const myClubs = communitiesOf(S.me.uid);
+    if (RK.list === 'club' && !myClubs.length) RK.list = 'general';
+    const club = RK.list === 'club' ? (myClubs.find(c => c.id === RK.club) || myClubs[0]) : null;
     let list = RK.list === 'national'
       ? Array.from(S.players.values()).filter(p => p.isNational).sort((a, b) => (a.rankN || 99) - (b.rankN || 99))
+      : club ? generalRanking().filter(p => (club.memberIds || []).includes(p.uid))
       : generalRanking();
     const fullOrder = list.map(p => p.uid);
     if (RK.region !== 'All') list = list.filter(p => p.region === RK.region);
@@ -347,7 +367,11 @@ function mountRankings(el) {
     if (RK.q) list = list.filter(p => p.name.toLowerCase().includes(RK.q.toLowerCase()));
     const myRank = fullOrder.indexOf(S.me.uid) + 1;
     el.innerHTML = '<div class="page">' + pageHead('Rankings') +
-      '<div class="seg"><button class="seg__b ' + (RK.list === 'general' ? 'is-on' : '') + '" data-act="rk-list" data-v="general">Club ladder</button><button class="seg__b ' + (RK.list === 'national' ? 'is-on' : '') + '" data-act="rk-list" data-v="national">National team</button></div>' +
+      '<div class="seg"><button class="seg__b ' + (RK.list === 'general' ? 'is-on' : '') + '" data-act="rk-list" data-v="general">RUBIX ladder</button>' +
+        (myClubs.length ? '<button class="seg__b ' + (RK.list === 'club' ? 'is-on' : '') + '" data-act="rk-list" data-v="club">My community</button>' : '') +
+        '<button class="seg__b ' + (RK.list === 'national' ? 'is-on' : '') + '" data-act="rk-list" data-v="national">National team</button></div>' +
+      (club && myClubs.length > 1 ? '<div class="chips-scroll">' + myClubs.map(c => '<button class="chip ' + (c.id === club.id ? 'is-on' : '') + '" data-act="rk-club" data-v="' + c.id + '">' + esc(c.name) + '</button>').join('') + '</div>' : '') +
+      (club ? '<div class="notice">Ranked by RUBIX rating among the ' + (club.memberIds || []).length + ' members of <b data-act="nav" data-to="#/club/' + club.id + '" style="cursor:pointer">' + esc(club.name) + '</b>.</div>' : '') +
       (RK.list === 'general' && myRank ? '<div class="my-rank" data-act="nav" data-to="#/me">' + avatarHTML(S.me, 'sm') + '<div class="grow"><b>You\'re #' + myRank + '</b><div class="small">Rating ' + ratingOf(S.me.uid) + ' · ' + statsOf(S.me.uid).wins + '-' + statsOf(S.me.uid).losses + ' · win confirmed matches to climb</div></div>' + ico('chev') + '</div>' : '') +
       (RK.list === 'national' ? '<div class="notice">The national team is managed by RUBIX admins.</div>' : '') +
       '<div class="search">' + ico('search') + '<input id="rkq" placeholder="Search players…" value="' + esc(RK.q) + '"></div>' +
@@ -367,12 +391,13 @@ function mountRankings(el) {
     q.oninput = debounce(() => { RK.q = q.value; const pos = q.selectionStart; draw(); const nq = $('#rkq'); nq.focus(); nq.setSelectionRange(pos, pos); }, 200);
   };
   draw();
-  return onData(k => { if (['players', 'matches'].includes(k) && document.activeElement && document.activeElement.id !== 'rkq') draw(); });
+  return onData(k => { if (['players', 'matches', 'communities'].includes(k) && document.activeElement && document.activeElement.id !== 'rkq') draw(); });
 }
 Object.assign(ACT, {
   'rk-list': (el) => { RK.list = el.dataset.v; renderRoute(); },
   'rk-region': (el) => { RK.region = el.dataset.v; renderRoute(); },
-  'rk-level': (el) => { RK.level = el.dataset.v; renderRoute(); }
+  'rk-level': (el) => { RK.level = el.dataset.v; renderRoute(); },
+  'rk-club': (el) => { RK.club = el.dataset.v; renderRoute(); }
 });
 
 /* ============================================================
@@ -507,7 +532,7 @@ Object.assign(ACT, {
    ============================================================ */
 function mountProfile(el, params) {
   const uid = params.uid || S.me.uid;
-  let posts = [];
+  let posts = [], reviews = [];
   const draw = () => {
     const p = playerById(uid);
     if (!p) { el.innerHTML = '<div class="page">' + pageHead('Player', { back: true }) + emptyCard('user', 'Player not found', '') + '</div>'; return; }
@@ -529,7 +554,8 @@ function mountProfile(el, params) {
           (isVendor(uid) ? '<span class="badge badge--glass" data-act="nav" data-to="#/seller/' + uid + '" style="cursor:pointer">' + ico('store', 'ico--xs') + ' ' + esc(vendorOf(uid).businessName) + '</span>' : '') +
           (p.isNational ? '<span class="badge badge--gold">' + ico('crown', 'ico--xs') + ' National #' + (p.rankN || '') + '</span>' : '') +
           (p.role === 'admin' || (isMe && S.isAdmin) ? '<span class="badge badge--dark">Admin</span>' : '') +
-          '<span class="badge badge--glass">' + esc(p.hand) + '-handed</span><span class="badge badge--glass">' + esc(p.surface) + '</span></div>' +
+          '<span class="badge badge--glass">' + esc(p.hand) + '-handed</span><span class="badge badge--glass">' + esc(p.surface) + '</span>' +
+          communitiesOf(uid).map(c => '<span class="badge badge--glass" data-act="nav" data-to="#/club/' + c.id + '" style="cursor:pointer">' + ico('users', 'ico--xs') + ' ' + esc(c.name) + (commRole(c, uid) === 'head' ? ' · Head' : commRole(c, uid) === 'assistant' ? ' · Assistant' : '') + '</span>').join('') + '</div>' +
         (p.bio ? '<p class="hero__bio">' + esc(p.bio) + '</p>' : '') +
         (!isMe ? '<div class="hero__actions">' + (blockedByMe ? '<button class="btn btn--light" data-act="unblock" data-id="' + uid + '">Unblock</button>' :
           '<button class="btn btn--primary" data-act="invite" data-id="' + uid + '">' + ico('send') + ' Invite to play</button><button class="btn btn--glass" data-act="message" data-id="' + uid + '">' + ico('chat') + ' Message</button>') + '</div>' : '') +
@@ -539,6 +565,8 @@ function mountProfile(el, params) {
       '<div class="stats"><div class="stat stat--hl"><b>' + ratingOf(uid) + '</b><span>Rating' + (rank ? ' · #' + rank : '') + '</span></div><div class="stat"><b>' + st.played + '</b><span>Matches</span></div><div class="stat"><b>' + st.wins + '</b><span>Wins</span></div><div class="stat"><b>' + pct + '%</b><span>Win rate</span></div></div>' +
       '<div class="winbar"><div style="width:' + pct + '%"></div></div>' +
       (st.streak >= 2 ? '<div class="streak">🔥 ' + st.streak + '-match win streak · best ' + st.best + '</div>' : '') +
+      reviewSummaryHTML(reviews) +
+      (!isMe ? headToHeadHTML(uid) : '') +
       ((p.playstyle || []).length || (p.interests || []).length ? '<div class="badges">' + (p.playstyle || []).concat(p.interests || []).map(x => '<span class="badge">' + esc(x) + '</span>').join('') + '</div>' : '') +
       (isMe ? '<div class="btn-row mt"><button class="btn btn--dark" data-act="nav" data-to="#/id">' + ico('qr') + ' My RUBIX ID</button><button class="btn btn--ghost" data-act="scan">' + ico('scan') + ' Scan a player</button></div>' : '') +
       (isMe ? meMenuHTML() : '') +
@@ -554,8 +582,22 @@ function mountProfile(el, params) {
     posts = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(p => isFresh(p.createdAt)).sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt));
     posts.forEach(p => POSTS.set(p.id, p)); draw();
   }, () => {});
-  const off = onData(k => { if (['players', 'matches', 'presence', 'theme', 'vendors', 'listings', 'coaches'].includes(k)) draw(); });
-  return () => { unsub(); off(); };
+  const unsubR = col('reviews').where('targetId', '==', uid).limit(300).onSnapshot(snap => { reviews = snap.docs.map(d => d.data()); draw(); }, () => {});
+  const off = onData(k => { if (['players', 'matches', 'presence', 'theme', 'vendors', 'listings', 'coaches', 'communities'].includes(k)) draw(); });
+  return () => { unsub(); unsubR(); off(); };
+}
+/* head-to-head between me and another player (verified matches only) */
+function headToHead(a, b) {
+  const ms = S.matches.filter(m => m.status === 'verified' && m.winner != null && [m.p1, m.p2].includes(a) && [m.p1, m.p2].includes(b));
+  const aw = ms.filter(m => (m.winner === 0 ? m.p1 : m.p2) === a).length;
+  return { played: ms.length, a: aw, b: ms.length - aw, last: ms.sort((x, y) => toMs(y.finishedAt || y.createdAt) - toMs(x.finishedAt || x.createdAt))[0] || null };
+}
+function headToHeadHTML(uid) {
+  const h = headToHead(S.me.uid, uid);
+  if (!h.played) return '';
+  const p = playerById(uid) || { name: 'Player' };
+  return '<div class="h2h"><div class="h2h__side"><b>' + h.a + '</b><span>You</span></div><div class="h2h__mid"><small>HEAD TO HEAD</small>' + h.played + ' match' + (h.played > 1 ? 'es' : '') +
+    (h.last ? '<small>Last: ' + scoreLine(h.last, S.me.uid) + '</small>' : '') + '</div><div class="h2h__side"><b>' + h.b + '</b><span>' + esc(firstName(p)) + '</span></div></div>';
 }
 function gameRow(m, uid) {
   const isP1 = m.p1 === uid, opp = playerById(isP1 ? m.p2 : m.p1) || { name: isP1 ? m.p2Name : m.p1Name };
@@ -573,11 +615,14 @@ function meMenuHTML() {
     row('bag', 'Shop', 'Buy tennis gear from verified vendors', 'data-act="nav" data-to="#/shop"') +
     row('store', isVendor(S.me.uid) ? 'My shop' : (vendorOf(S.me.uid) || {}).status === 'pending' ? 'Vendor application' : 'Sell gear', isVendor(S.me.uid) ? 'Manage your listings' : 'Become a verified vendor', 'data-act="nav" data-to="#/sell"') +
     row('whistle', isCoach(S.me.uid) ? 'My coaching profile' : (coachOf(S.me.uid) || {}).status === 'pending' ? 'Coach application' : 'Become a coach', isCoach(S.me.uid) ? 'Your courts, rate and contact' : 'Get listed at your courts so players can book you', 'data-act="nav" data-to="#/coach"') +
-    row('feed', 'Community feed', 'Posts from players near you', 'data-act="nav" data-to="#/feed"') +
+    row('users', 'Communities', communitiesOf(S.me.uid).length ? communitiesOf(S.me.uid).map(c => c.name).join(' · ') : 'Join a community or start your own', 'data-act="nav" data-to="#/communities"') +
+    row('feed', 'Feed', 'Posts from players near you', 'data-act="nav" data-to="#/feed"') +
     row('ball', 'Courts', 'Browse courts or add yours', 'data-act="nav" data-to="#/courts"') +
     row('shield', 'Safety & blocked players', 'Tips, blocked list, report a problem', 'data-act="nav" data-to="#/safety"') +
+    (alertsSupported() ? row('bell', 'Alerts on this phone', alertsOn() ? 'On · requests and messages while RUBIX is open' : 'Get a phone alert for requests and messages', 'data-act="alerts-toggle"', '<span class="toggle ' + (alertsOn() ? 'is-on' : '') + '"></span>') : '') +
+    row('info', 'Privacy & Terms', 'What RUBIX stores and the rules for everyone', 'data-act="nav" data-to="#/privacy"') +
     row(currentTheme() === 'dark' ? 'sun' : 'moon', 'Dark mode', currentTheme() === 'dark' ? 'On' : 'Off', 'data-act="theme"', '<span class="toggle ' + (currentTheme() === 'dark' ? 'is-on' : '') + '"></span>') +
-    (S.isAdmin ? row('crown', 'Admin', 'Courts, reports, national team', 'data-act="nav" data-to="#/admin"') : '') +
+    (S.isAdmin ? row('crown', 'Admin', 'Courts, reports, communities, export & import', 'data-act="nav" data-to="#/admin"') : '') +
     row('power', 'Sign out', S.user.email || '', 'data-act="signout"') +
   '</div>';
 }
@@ -669,11 +714,13 @@ function mountEdit(el) {
       });
     }
     if (e.target.closest('#e-del')) {
+      if (communitiesOf(S.me.uid).some(c => c.headId === S.me.uid)) return toast('You head a community. Ask a RUBIX admin to hand it to someone else first.', 'error');
       if (!(await confirmSheet('Delete your RUBIX account?', 'Your profile, availability and posts are removed. Match results stay so opponents\' records stay correct. Your login still works for DUKETENNIS.', 'Delete', true))) return;
       try {
         const posts = await col('posts').where('authorId', '==', S.me.uid).get();
         await Promise.all(posts.docs.map(x => x.ref.delete()));
         await col('presence').doc(S.me.uid).delete().catch(() => {});
+        await Promise.all(communitiesOf(S.me.uid).filter(c => c.headId !== S.me.uid).map(c => col('communities').doc(c.id).update({ memberIds: FV.arrayRemove(S.me.uid), assistants: FV.arrayRemove(S.me.uid), updatedAt: FV.serverTimestamp() }).catch(() => {})));
         await col('players').doc(S.me.uid).delete();
         toast('Account deleted'); await auth.signOut();
       } catch (err) { toast(friendlyError(err), 'error'); }
@@ -689,6 +736,7 @@ function mountSafety(el) {
     const blocked = (S.me.blocked || []).map(id => playerById(id) || { uid: id, name: 'Removed player' });
     el.innerHTML = '<div class="page page--narrow">' + pageHead('Safety', { back: true }) +
       '<div class="notice notice--red"><b>Play safe.</b> Meet at public courts, tell a friend where you\'re playing, and report anything that feels wrong.</div>' +
+      '<button class="link mt-s" data-act="nav" data-to="#/privacy">Read the full Privacy &amp; Terms</button>' +
       '<div class="card card--pad"><b>How your location is protected</b><p class="muted small mt-s">Your position is only shared while you\'re "Available", and it\'s rounded to roughly 200 m before it leaves your phone. Go offline any time from the map.</p></div>' +
       '<div class="sec">Blocked players <small>' + blocked.length + '</small></div>' +
       (blocked.length ? '<div class="card">' + blocked.map(p => '<div class="row">' + avatarHTML(p, 'sm') + '<div class="row__main"><div class="row__t">' + esc(p.name) + '</div></div><button class="btn btn--ghost btn--sm" data-act="unblock" data-id="' + p.uid + '">Unblock</button></div>').join('') + '</div>' : '<p class="muted small">Nobody blocked.</p>') +
@@ -889,6 +937,7 @@ function mountAdmin(el) {
     const open = reports.filter(r => r.status === 'open');
     const pendingVendors = Array.from(S.vendors.values()).filter(v => v.status === 'pending').length;
     const pendingCoaches = Array.from(S.coaches.values()).filter(v => v.status === 'pending').length;
+    const pendingComms = S.communities.filter(c => c.status === 'pending').length;
     let body = '';
     if (ADM.tab === 'courts') {
       body = pending.length ? pending.map(c => { const by = playerById(c.submittedBy) || {}; return '<div class="card card--pad"><b>' + esc(c.name) + '</b><div class="muted small">' + esc(c.address || '') + ' · ' + esc(c.surface) + ' · ' + (c.courtCount || 1) + ' courts · by ' + esc(by.name || '—') + '</div>' + (c.notes ? '<p class="bio">' + esc(c.notes) + '</p>' : '') +
@@ -905,6 +954,8 @@ function mountAdmin(el) {
     }
     if (ADM.tab === 'vendors') body = adminVendorsHTML();
     if (ADM.tab === 'coaches') body = adminCoachesHTML();
+    if (ADM.tab === 'communities') body = adminCommunitiesHTML();
+    if (ADM.tab === 'data') body = adminDataHTML();
     if (ADM.tab === 'cleanup') body = '<div class="card card--pad"><b>Remove content older than ' + RETAIN_DAYS + ' days</b><p class="muted small mt-s">New chats, messages, posts and comments are deleted automatically by Firestore once the TTL policy is on (see README). Use this once to clear older content created before the update.</p><button class="btn btn--danger btn--block mt" data-act="adm-cleanup">Clean up now</button></div>';
     if (ADM.tab === 'players') {
       const list = Array.from(S.players.values()).filter(p => !ADM.q || p.name.toLowerCase().includes(ADM.q.toLowerCase())).sort((a, b) => (b.isNational - a.isNational) || a.name.localeCompare(b.name));
@@ -913,17 +964,19 @@ function mountAdmin(el) {
         '<button class="btn btn--ghost btn--sm" data-act="adm-player" data-id="' + p.uid + '">Manage</button></div>').join('') + '</div>';
     }
     el.innerHTML = '<div class="page">' + pageHead('Admin', { back: true }) +
-      '<div class="seg"><button class="seg__b ' + (ADM.tab === 'courts' ? 'is-on' : '') + '" data-act="adm-tab" data-v="courts">Courts' + (pending.length ? ' · ' + pending.length : '') + '</button>' +
+      '<div class="seg seg--scroll"><button class="seg__b ' + (ADM.tab === 'courts' ? 'is-on' : '') + '" data-act="adm-tab" data-v="courts">Courts' + (pending.length ? ' · ' + pending.length : '') + '</button>' +
       '<button class="seg__b ' + (ADM.tab === 'reports' ? 'is-on' : '') + '" data-act="adm-tab" data-v="reports">Reports' + (open.length ? ' · ' + open.length : '') + '</button>' +
       '<button class="seg__b ' + (ADM.tab === 'vendors' ? 'is-on' : '') + '" data-act="adm-tab" data-v="vendors">Vendors' + (pendingVendors ? ' · ' + pendingVendors : '') + '</button>' +
       '<button class="seg__b ' + (ADM.tab === 'coaches' ? 'is-on' : '') + '" data-act="adm-tab" data-v="coaches">Coaches' + (pendingCoaches ? ' · ' + pendingCoaches : '') + '</button>' +
+      '<button class="seg__b ' + (ADM.tab === 'communities' ? 'is-on' : '') + '" data-act="adm-tab" data-v="communities">Communities' + (pendingComms ? ' · ' + pendingComms : '') + '</button>' +
       '<button class="seg__b ' + (ADM.tab === 'players' ? 'is-on' : '') + '" data-act="adm-tab" data-v="players">Players</button>' +
+      '<button class="seg__b ' + (ADM.tab === 'data' ? 'is-on' : '') + '" data-act="adm-tab" data-v="data">Data</button>' +
       '<button class="seg__b ' + (ADM.tab === 'cleanup' ? 'is-on' : '') + '" data-act="adm-tab" data-v="cleanup">Clean-up</button></div>' + body + '</div>';
     const q = $('#admq'); if (q) q.oninput = debounce(() => { ADM.q = q.value; const pos = q.selectionStart; draw(); const n = $('#admq'); n.focus(); n.setSelectionRange(pos, pos); }, 200);
   };
   draw();
   const unsub = col('reports').orderBy('createdAt', 'desc').limit(100).onSnapshot(s => { reports = s.docs.map(d => ({ id: d.id, ...d.data() })); draw(); }, () => {});
-  const off = onData(k => { if (['courts', 'players', 'vendors', 'coaches'].includes(k) && (!document.activeElement || document.activeElement.id !== 'admq')) draw(); });
+  const off = onData(k => { if (['courts', 'players', 'vendors', 'coaches', 'communities'].includes(k) && (!document.activeElement || document.activeElement.id !== 'admq')) draw(); });
   return () => { unsub(); off(); };
 }
 Object.assign(ACT, {
