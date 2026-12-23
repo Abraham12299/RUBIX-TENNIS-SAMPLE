@@ -17,8 +17,9 @@ const ROUTES = [
   [/^#\/edit$/, (el) => mountEdit(el), { tab: 'me' }],
   [/^#\/safety$/, (el) => mountSafety(el), { tab: 'me' }],
   [/^#\/courts$/, (el) => mountCourts(el), { tab: 'courts' }],
+  [/^#\/court\/([\w-]+)\/manage$/, (el, m) => mountCourtManage(el, { id: m[1] }), { tab: 'courts' }],
   [/^#\/court\/([\w-]+)$/, (el, m) => mountCourt(el, { id: m[1] }), { tab: 'courts' }],
-  [/^#\/admin$/, (el) => mountAdmin(el), { tab: 'me' }],
+  [/^#\/admin(?:\/([\w-]+))?(?:\/([\w-]+))?$/, (el, m) => mountAdmin(el, { sec: m[1] || '', id: m[2] || '' }), { tab: 'me', admin: true }],
   [/^#\/shop$/, (el) => mountShop(el), { tab: 'shop' }],
   [/^#\/item\/([\w-]+)$/, (el, m) => mountItem(el, { id: m[1] }), { tab: 'shop' }],
   [/^#\/seller\/([\w-]+)$/, (el, m) => mountSeller(el, { uid: m[1] }), { tab: 'shop' }],
@@ -66,9 +67,15 @@ function renderRoute() {
   $$('.modal').forEach(m => m.remove());
   if (!S.user) return;
   if (!S.me || !S.me.profileComplete) { showOnboarding(); return; }
-  if (S.me.banned) {
-    document.body.className = '';
-    view.innerHTML = '<div class="page page--narrow">' + emptyCard('block', 'Your account is suspended', 'Contact a RUBIX admin if you think this is a mistake.', '<button class="btn btn--dark" data-act="signout">Sign out</button>') + '</div>';
+  if (banActive(S.me)) {
+    document.body.className = 'route-banned';
+    const until = banEndText(S.me);
+    view.innerHTML = '<div class="ban-screen"><div class="ban-card">' + ico('block', 'ico--xl') +
+      '<h1>Your account is suspended</h1>' +
+      '<p>' + (until ? 'You can use RUBIX again from <b>' + esc(until) + '</b>.' : 'This suspension has no end date.') + '</p>' +
+      (S.me.banReason ? '<div class="ban-card__reason"><span>Reason</span>' + esc(S.me.banReason) + '</div>' : '') +
+      '<p class="muted small">While suspended you can\'t post, message, send requests or appear on the map. If you think this is a mistake, contact a RUBIX admin.</p>' +
+      '<button class="btn btn--dark btn--block btn--lg" data-act="signout">Sign out</button></div></div>';
     return;
   }
   const hash = location.hash || '#/discover';
@@ -77,7 +84,7 @@ function renderRoute() {
   if (!def) { navigate('#/discover'); return; }
   const opts = def[2];
   currentTab = opts.tab;
-  document.body.className = 'in-app' + (opts.full ? ' route-full' : '') + (opts.chat ? ' route-chat' : '') + (opts.chatOpen ? ' route-chat-open' : '');
+  document.body.className = 'in-app' + (opts.full ? ' route-full' : '') + (opts.chat ? ' route-chat' : '') + (opts.chatOpen ? ' route-chat-open' : '') + (opts.admin ? ' route-admin' : '');
   view.scrollTop = 0; window.scrollTo(0, 0);
   try { cleanup = def[1](view, match) || null; }
   catch (e) { console.error(e); view.innerHTML = '<div class="page">' + emptyCard('close', 'Something went wrong', friendlyError(e)) + '</div>'; }
@@ -104,7 +111,29 @@ function paintNav() {
     '<button class="icon-btn icon-btn--flat" data-act="theme" aria-label="Toggle dark mode">' + ico(currentTheme() === 'dark' ? 'sun' : 'moon') + '</button>' +
     '<button class="topnav__me ' + (currentTab === 'me' ? 'is-on' : '') + '" data-act="nav" data-to="#/me">' + avatarHTML(S.me, 'xs') + '<span>' + esc(firstName(S.me)) + '</span></button>';
   paintFlowBanner();
+  paintAnnouncement();
 }
+
+/* ---------------- admin announcements ---------------- */
+function seenAnnouncements() { try { return JSON.parse(localStorage.getItem('rubix-ann-seen') || '[]'); } catch (e) { return []; } }
+function annForMe(a) {
+  if (!a || !S.me || !isFresh(a.createdAt)) return false;
+  const au = a.audience || { kind: 'all' };
+  if (au.kind === 'community') return (communityById(au.id) || { memberIds: [] }).memberIds.includes(S.me.uid);
+  if (au.kind === 'city') { const c = String(au.city || '').toLowerCase().trim(); return !!c && [S.me.city, S.me.region].some(x => String(x || '').toLowerCase().includes(c)); }
+  return true;
+}
+function paintAnnouncement() {
+  let el = $('#ann-root');
+  if (!el) { el = document.createElement('div'); el.id = 'ann-root'; document.body.appendChild(el); }
+  const seen = seenAnnouncements();
+  const a = !document.body.classList.contains('route-admin') && S.announcements.find(x => annForMe(x) && !seen.includes(x.id));
+  if (!a) { el.innerHTML = ''; return; }
+  el.innerHTML = '<div class="ann" role="status"><div class="ann__eyebrow">' + ico('megaphone') + ' RUBIX TENNIS</div>' +
+    '<b class="ann__t">' + esc(a.title) + '</b><p class="ann__b">' + esc(a.body) + '</p>' +
+    '<button class="ann__x" data-act="ann-dismiss" data-id="' + a.id + '">Got it</button></div>';
+}
+ACT['ann-dismiss'] = (el) => { const s = seenAnnouncements(); s.push(el.dataset.id); try { localStorage.setItem('rubix-ann-seen', JSON.stringify(s.slice(-50))); } catch (e) {} paintAnnouncement(); };
 function paintFlowBanner() {
   let el = $('#flow-banner');
   if (!el) { el = document.createElement('div'); el.id = 'flow-banner'; document.body.appendChild(el); }
@@ -165,7 +194,7 @@ async function finishOnboarding(btn) {
       S.me = { ...doc, uid: S.user.uid };
       OB.d = null; OB.step = 1;
       toast('Welcome to RUBIX, ' + d.name.split(' ')[0] + ' 🎾', 'ok');
-      enterApp(/^#\/(player|item|seller|match|club)\//.test(BOOT_HASH) ? BOOT_HASH : '#/discover');
+      enterApp(/^#\/(player|item|seller|match|club|g)\//.test(BOOT_HASH) ? BOOT_HASH : '#/discover');
     } catch (e) { toast(friendlyError(e), 'error'); }
   });
 }
@@ -223,7 +252,8 @@ onData((kind) => {
     if (typeof alertUser === 'function') alertUser('Matched! · RUBIX', (p ? p.name : 'A player') + ' accepted your request', 'acc-' + r.id, '#/discover');
     paintFlowBanner();
   }
-  if (kind === 'players' && S.me.banned && !document.body.classList.contains('route-banned')) renderRoute();
+  if (kind === 'players' && banActive(S.me) !== document.body.classList.contains('route-banned')) renderRoute();
+  if (['announcements', 'players', 'communities'].includes(kind)) paintAnnouncement();
   if (['matches', 'reviews', 'meetups'].includes(kind) && typeof maybeAutoReview === 'function') maybeAutoReview();
   if (kind === 'reviews' || kind === 'meetups') paintNav();
 });
@@ -288,10 +318,7 @@ ACT['verify-resend'] = (el) => busy(el, async () => {
   catch (e) { toast(e.code === 'auth/too-many-requests' ? 'Please wait a few minutes before sending another link.' : friendlyError(e), 'error'); }
 });
 
-// Installable app + opens offline (network first, so new GitHub pushes show straight away)
-if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(e => console.warn('Service worker not registered:', e)));
-}
+// The service worker (installable app, offline, push alerts, quiet updates) is registered in app8.js
 
 window.addEventListener('pagehide', () => {
   // Best effort: stop showing me on the map when the app closes. Stale positions also expire after 20 minutes.

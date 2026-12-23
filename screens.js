@@ -92,7 +92,9 @@ function mountMatch(el, params) {
     } else if (m.status === 'verified' && d) {
       controls = '<div class="rating-change">' + [m.p1, m.p2].map((u, i) => '<div><span>' + esc(names[i]) + '</span><b class="' + (d[u] >= 0 ? 'up' : 'down') + '">' + (d[u] >= 0 ? '+' : '') + d[u] + '</b></div>').join('') + '</div>';
     } else if (m.status === 'disputed') {
-      controls = '<div class="notice notice--red">This result was disputed and does not count. Talk it over in chat and log the correct score.</div>';
+      controls = '<div class="notice notice--red">This result was disputed and does not count.' + (m.disputeReason ? ' Reason: “' + esc(m.disputeReason) + '”.' : '') + ' A RUBIX admin can set the correct score, or talk it over in chat and log it again.</div>';
+    } else if (m.status === 'void') {
+      controls = '<div class="notice">A RUBIX admin voided this match. It doesn\'t count towards rankings.</div>';
     }
     if (mine && ['verified', 'awaiting_confirm', 'disputed'].includes(m.status)) {
       const rv = S.myReviews.get(m.id), opp = m.p1 === me ? m.p2 : m.p1;
@@ -137,7 +139,7 @@ async function matchTx(id, mutate) {
 function openStartMatch(opts) {
   opts = opts || {};
   const recentIds = S.chats.map(c => (c.participants || []).find(p => p !== S.me.uid)).filter(Boolean);
-  const players = Array.from(S.players.values()).filter(p => p.uid !== S.me.uid && !p.banned)
+  const players = Array.from(S.players.values()).filter(p => p.uid !== S.me.uid && !banActive(p))
     .sort((a, b) => (recentIds.indexOf(a.uid) + 1 || 999) - (recentIds.indexOf(b.uid) + 1 || 999) || a.name.localeCompare(b.name));
   const st = { mode: 'live', opp: opts.opp || '', bestOf: 3, server: 0, court: opts.court || '' };
   const courts = allCourts();
@@ -236,10 +238,16 @@ Object.assign(ACT, {
     try { await col('matches').doc(el.dataset.id).update({ status: 'verified', confirmedBy: S.me.uid, confirmedAt: FV.serverTimestamp(), updatedAt: FV.serverTimestamp() }); toast('Result confirmed — ratings updated', 'ok'); reviewAfter(el.dataset.id); }
     catch (e) { toast(friendlyError(e), 'error'); }
   },
-  'match-dispute': async (el) => {
-    if (!(await confirmSheet('Dispute this result?', 'It won\'t count towards rankings.', 'Dispute', true))) return;
-    try { await col('matches').doc(el.dataset.id).update({ status: 'disputed', confirmedBy: S.me.uid, confirmedAt: FV.serverTimestamp(), updatedAt: FV.serverTimestamp() }); reviewAfter(el.dataset.id); }
-    catch (e) { toast(friendlyError(e), 'error'); }
+  'match-dispute': (el) => {
+    const m = openSheet('<h3 class="sheet-title">Dispute this result?</h3><p class="sheet-sub">It won\'t count towards rankings. RUBIX admins see your reason and can set the correct score.</p>' +
+      '<label class="label">What\'s wrong with it?</label><textarea class="input" id="dp-r" rows="3" maxlength="300" placeholder="e.g. I won the second set 7-5, and we stopped the third at 4-3."></textarea>' +
+      '<button class="btn btn--danger btn--block btn--lg mt" id="dp-go">Dispute result</button>');
+    $('#dp-go', m.el).onclick = (e) => busy(e.currentTarget, async () => {
+      try {
+        await col('matches').doc(el.dataset.id).update({ status: 'disputed', disputeReason: $('#dp-r', m.el).value.trim(), confirmedBy: S.me.uid, confirmedAt: FV.serverTimestamp(), updatedAt: FV.serverTimestamp() });
+        m.close(); reviewAfter(el.dataset.id);
+      } catch (err) { toast(friendlyError(err), 'error'); }
+    });
   },
   'match-withdraw': async (el) => {
     try { await col('matches').doc(el.dataset.id).update({ status: 'abandoned', updatedAt: FV.serverTimestamp() }); toast('Result withdrawn'); }
@@ -511,7 +519,7 @@ Object.assign(ACT, {
       const b = ev.target.closest('[data-a]'); if (!b) return;
       sh.close();
       if (b.dataset.a === 'edit') openComposer(p);
-      if (b.dataset.a === 'report') openReport(p.authorId, 'Post: ' + (p.text || '').slice(0, 80));
+      if (b.dataset.a === 'report') openReport(p.authorId, 'Post: ' + (p.text || '').slice(0, 80), { kind: 'post', id: p.id });
       if (b.dataset.a === 'del' && await confirmSheet('Delete this post?', 'This can\'t be undone.', 'Delete', true)) {
         try { await col('posts').doc(p.id).delete(); toast('Post deleted'); if (location.hash.startsWith('#/post/')) history.back(); } catch (err) { toast(friendlyError(err), 'error'); }
       }
@@ -546,7 +554,7 @@ function mountProfile(el, params) {
       '<div class="hero__inner">' +
         '<div class="hero__top"><div class="hero__av">' + avatarHTML(p, 'xl') + (isAvailable(uid) ? '<span class="av-online av-online--lg"></span>' : '') + '</div>' +
         (isMe ? '<button class="btn btn--light btn--sm" data-act="nav" data-to="#/edit">' + ico('edit') + ' Edit</button>' : '<button class="icon-btn icon-btn--glass" data-act="player-menu" data-id="' + uid + '" aria-label="More">' + ico('dots') + '</button>') + '</div>' +
-        '<h1 class="hero__name">' + esc(p.name) + '</h1>' +
+        (p.handle ? '<h1 class="hero__name">@' + esc(p.handle) + '</h1><div class="hero__real">' + esc(p.name) + (p.prevHandle && toMs(p.prevHandleUntil) > nowMs() ? ' · <em>previously @' + esc(p.prevHandle) + '</em>' : '') + '</div>' : '<h1 class="hero__name">' + esc(p.name) + '</h1>') +
         '<div class="hero__loc">' + ico('pin', 'ico--xs') + ' ' + esc(p.city || '—') + ' · ' + esc(p.region || '') + (isAvailable(uid) && !isMe ? ' · <span class="dot dot--on"></span>Available' + (distanceTo(uid) != null ? ' ' + fmtKm(distanceTo(uid)) : '') : '') + '</div>' +
         '<div class="hero__id">' + ico('qr', 'ico--xs') + ' ' + memberNo(uid) + ' · RUBIX member since ' + (toMs(p.createdAt) ? new Date(toMs(p.createdAt)).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }) : '—') + '</div>' +
         '<div class="badges">' + '<span class="badge badge--green">NTRP ' + esc(p.level) + '</span>' +
@@ -611,22 +619,27 @@ function gameRow(m, uid) {
 function meMenuHTML() {
   const row = (icon, t, s, act, extra) => '<button class="menu-row" ' + act + '><span class="menu-row__i">' + ico(icon) + '</span><span class="grow"><b>' + t + '</b><small>' + s + '</small></span>' + (extra || ico('chev', 'muted')) + '</button>';
   return '<div class="menu">' +
+    (typeof rallyTileHTML === 'function' ? rallyTileHTML() : '') +
+    row('bell', 'Notifications', (typeof unreadNotifs === 'function' && unreadNotifs() ? unreadNotifs() + ' new · ' : '') + (typeof pushOn === 'function' && pushOn() ? 'Alerts on for this phone' : 'Turn on alerts for requests, messages and calls'), 'data-act="nav" data-to="#/alerts"') +
+    row('search', 'Find players', 'Search by @username, real name or RUBIX ID', 'data-act="nav" data-to="#/find"') +
+    row('user', 'Username', S.me.handle ? '@' + esc(S.me.handle) + ' · change once every 30 days' : 'Choose your @username', 'data-act="nav" data-to="#/username"') +
     row('qr', 'My RUBIX ID', 'Your member card and QR code to share', 'data-act="nav" data-to="#/id"') +
     row('bag', 'Shop', 'Buy tennis gear from verified vendors', 'data-act="nav" data-to="#/shop"') +
     row('store', isVendor(S.me.uid) ? 'My shop' : (vendorOf(S.me.uid) || {}).status === 'pending' ? 'Vendor application' : 'Sell gear', isVendor(S.me.uid) ? 'Manage your listings' : 'Become a verified vendor', 'data-act="nav" data-to="#/sell"') +
     row('whistle', isCoach(S.me.uid) ? 'My coaching profile' : (coachOf(S.me.uid) || {}).status === 'pending' ? 'Coach application' : 'Become a coach', isCoach(S.me.uid) ? 'Your courts, rate and contact' : 'Get listed at your courts so players can book you', 'data-act="nav" data-to="#/coach"') +
+    row('ball', typeof myHitterDocs === 'function' && myHitterDocs().length ? 'My hitter profile' : 'Become a hitter', typeof myHitterDocs === 'function' && myHitterDocs().length ? myHitterDocs().filter(hitterLive).length + ' of ' + myHitterDocs().length + ' courts live' : 'Get booked as a hitting partner at up to 3 courts', 'data-act="nav" data-to="#/hitter"') +
     row('users', 'Communities', communitiesOf(S.me.uid).length ? communitiesOf(S.me.uid).map(c => c.name).join(' · ') : 'Join a community or start your own', 'data-act="nav" data-to="#/communities"') +
     row('feed', 'Feed', 'Posts from players near you', 'data-act="nav" data-to="#/feed"') +
     row('ball', 'Courts', 'Browse courts or add yours', 'data-act="nav" data-to="#/courts"') +
     row('shield', 'Safety & blocked players', 'Tips, blocked list, report a problem', 'data-act="nav" data-to="#/safety"') +
-    (alertsSupported() ? row('bell', 'Alerts on this phone', alertsOn() ? 'On · requests and messages while RUBIX is open' : 'Get a phone alert for requests and messages', 'data-act="alerts-toggle"', '<span class="toggle ' + (alertsOn() ? 'is-on' : '') + '"></span>') : '') +
+
     row('info', 'Privacy & Terms', 'What RUBIX stores and the rules for everyone', 'data-act="nav" data-to="#/privacy"') +
     row(currentTheme() === 'dark' ? 'sun' : 'moon', 'Dark mode', currentTheme() === 'dark' ? 'On' : 'Off', 'data-act="theme"', '<span class="toggle ' + (currentTheme() === 'dark' ? 'is-on' : '') + '"></span>') +
-    (S.isAdmin ? row('crown', 'Admin', 'Courts, reports, communities, export & import', 'data-act="nav" data-to="#/admin"') : '') +
+    (S.isAdmin ? row('crown', 'Admin console', 'Approvals, reports, matches, players, courts and more', 'data-act="nav" data-to="#/admin"') : '') +
     row('power', 'Sign out', S.user.email || '', 'data-act="signout"') +
   '</div>';
 }
-function openReport(uid, context) {
+function openReport(uid, context, ref) {
   const p = playerById(uid) || { name: 'this player' };
   const st = { type: 'noshow' };
   const types = [['noshow', 'No-show'], ['harass', 'Harassment'], ['fake', 'Fake profile'], ['spam', 'Spam'], ['other', 'Other']];
@@ -638,7 +651,7 @@ function openReport(uid, context) {
   paint(); m.el.addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (b) { st.type = b.dataset.t; paint(); } });
   $('#rp-go', m.el).onclick = (e) => busy(e.currentTarget, async () => {
     try {
-      await col('reports').add({ reporterId: S.me.uid, targetId: uid, type: st.type, text: $('#rp-text', m.el).value.trim(), context: context || '', status: 'open', createdAt: FV.serverTimestamp() });
+      await col('reports').add({ reporterId: S.me.uid, targetId: uid, type: st.type, text: $('#rp-text', m.el).value.trim(), context: context || '', ...(ref ? { refKind: ref.kind, refId: ref.id } : {}), status: 'open', createdAt: FV.serverTimestamp() });
       m.close(); toast('Report sent. Thank you.', 'ok');
     } catch (err) { toast(friendlyError(err), 'error'); }
   });
@@ -676,7 +689,8 @@ function mountEdit(el) {
       '<div class="edit-cover" style="' + (d.cover ? 'background-image:url(' + esc(d.cover) + ')' : '') + '"><button class="btn btn--glass btn--sm" data-e="cover">' + ico('camera') + ' Cover</button>' +
         '<div class="edit-av">' + avatarHTML({ uid: p.uid, name: d.name, photo: d.photo }, 'xl') + '<button class="edit-av__btn" data-e="photo" aria-label="Change photo">' + ico('camera') + '</button></div></div>' +
       (d.photo ? '<button class="link mt-s" data-e="rmphoto">Remove photo</button>' : '') +
-      '<label class="label">Full name</label><input class="input" id="e-name" value="' + esc(d.name) + '" maxlength="40">' +
+      '<label class="label">Real name</label><input class="input" id="e-name" value="' + esc(d.name) + '" maxlength="40" disabled>' +
+      '<p class="muted small mt-s">' + ico('lock', 'ico--xs') + ' Your real name is locked so players can always recognise you. Ask a RUBIX admin if it is wrong. Your <button type="button" class="link" data-act="nav" data-to="#/username">@' + esc(p.handle || 'username') + '</button> can change once every 30 days.</p>' +
       '<div class="form-row"><div><label class="label">City / area</label><input class="input" id="e-city" value="' + esc(d.city) + '"></div>' +
       '<div><label class="label">Region</label><select class="input" id="e-region">' + REGIONS.map(r => '<option ' + (d.region === r ? 'selected' : '') + '>' + r + '</option>').join('') + '</select></div></div>' +
       '<label class="label">Bio</label><textarea class="input" id="e-bio" rows="3" maxlength="240">' + esc(d.bio) + '</textarea>' +
@@ -755,10 +769,10 @@ function mountCourts(el) {
     const mine = S.courts.filter(c => c.status === 'pending' && c.submittedBy === S.me.uid && !S.isAdmin);
     el.innerHTML = '<div class="page">' + pageHead('Courts', { back: !matchMedia('(min-width: 900px)').matches, right: '<button class="btn btn--dark btn--sm" data-act="court-submit">' + ico('plus') + ' Add court</button>' }) +
       (mine.length ? '<div class="notice">' + mine.length + ' court' + (mine.length > 1 ? 's' : '') + ' you added ' + (mine.length > 1 ? 'are' : 'is') + ' waiting for admin approval.</div>' : '') +
-      (cs.length ? '<div class="grid-cards">' + cs.map(({ c, d }) => '<div class="court-card" data-act="' + (c.duke ? 'disc-open-court' : 'nav') + '" data-to="#/court/' + c.id + '" data-id="' + c.id + '">' +
+      (cs.length ? '<div class="grid-cards">' + cs.map(({ c, d }) => '<div class="court-card" data-act="nav" data-to="#/court/' + c.id + '" data-id="' + c.id + '">' +
         '<div class="court-card__img" style="--h:' + hashHue(c.id) + '">' + (c.thumb ? '<img src="' + esc(c.thumb) + '" alt="" loading="lazy">' : ico('ball')) + (c.status === 'pending' ? '<span class="badge badge--amber">Pending</span>' : '') + '</div>' +
         '<div class="court-card__body"><b>' + esc(c.name) + '</b><div class="muted small">' + esc(c.address || '') + '</div>' +
-        '<div class="badges">' + (c.surface ? '<span class="badge">' + esc(c.surface) + '</span>' : '') + (c.courtCount ? '<span class="badge">' + c.courtCount + ' courts</span>' : '') + (d != null ? '<span class="badge">' + fmtKm(d) + '</span>' : '') + (c.duke ? '<span class="badge badge--dark">DUKETENNIS</span>' : '') + '</div></div></div>').join('') + '</div>'
+        '<div class="badges">' + (c.surface ? '<span class="badge">' + esc(c.surface) + '</span>' : '') + (c.courtCount ? '<span class="badge">' + c.courtCount + ' courts</span>' : '') + (d != null ? '<span class="badge">' + fmtKm(d) + '</span>' : '') + (c.duke ? '<span class="badge badge--dark">DUKETENNIS</span>' : '') + courtStatusBadge(c) + '</div>' + (priceFromText(c) ? '<div class="court-card__price">' + priceFromText(c) + '</div>' : '') + '</div></div>').join('') + '</div>'
         : emptyCard('ball', 'No courts yet', 'Add the courts you play at so others can find games there.', '<button class="btn btn--dark btn--sm" data-act="court-submit">Add a court</button>')) +
     '</div>';
   };
@@ -767,7 +781,7 @@ function mountCourts(el) {
 }
 function mountCourt(el, params) {
   let miniMap = null, courtPhotos = null;
-  if (params.id && !String(params.id).startsWith('osm-') && params.id !== 'duke') {
+  if (params.id && !String(params.id).startsWith('osm-')) {
     col('courts').doc(params.id).collection('photos').doc('main').get().then(s => { courtPhotos = s.exists ? (s.data().photos || []) : []; draw(); }).catch(() => {});
   }
   const draw = () => {
@@ -780,15 +794,16 @@ function mountCourt(el, params) {
       courtGalleryHTML(c, courtPhotos) +
       '<div class="court-map" id="courtMap"></div>' +
       '<div class="card card--pad"><div class="muted">' + ico('pin', 'ico--xs') + ' ' + esc(c.address || '') + (haversineKm(S.myLoc, c) != null ? ' · ' + fmtKm(haversineKm(S.myLoc, c)) : '') + '</div>' +
-        '<div class="badges">' + (c.surface ? '<span class="badge">' + esc(c.surface) + '</span>' : '') + (c.courtCount ? '<span class="badge">' + c.courtCount + ' courts</span>' : '') + (c.hours ? '<span class="badge">' + esc(c.hours) + '</span>' : '') + (c.lights ? '<span class="badge">Floodlights</span>' : '') + '</div>' +
+        '<div class="badges">' + (c.surface ? '<span class="badge">' + esc(c.surface) + '</span>' : '') + (c.courtCount ? '<span class="badge">' + c.courtCount + ' courts</span>' : '') + courtStatusBadge(c) + (c.lights ? '<span class="badge">Floodlights</span>' : '') + (c.duke ? '<span class="badge badge--dark">DUKETENNIS</span>' : '') + '</div>' +
         (c.notes ? '<p class="bio">' + esc(c.notes) + '</p>' : '') + '</div>' +
+      courtHoursPricesHTML(c) + (typeof courtHittersHTML === 'function' ? courtHittersHTML(c) : '') +
       courtContactHTML(c) + courtCoachesHTML(c) +
       '<button class="btn btn--dark btn--block btn--lg mt" data-act="find-partner" data-court="' + c.id + '">' + ico('search') + ' Find a partner here</button>' +
       '<a class="btn btn--ghost btn--block mt-s" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=' + c.lat + ',' + c.lng + '">' + ico('nav') + ' Directions</a>' +
       (live.length ? '<div class="sec">Live here</div>' + live.map(m => scoreboardHTML(m, { link: true })).join('') : '') +
       '<div class="sec">Available nearby <small>' + near.length + '</small></div>' +
       (near.length ? '<div class="card">' + near.map(p => playerRow(p, distanceTo(p.uid), true)).join('') + '</div>' : '<p class="muted small">No one is available near this court right now.</p>') +
-      (S.isAdmin && !c.duke ? '<div class="sec">Admin</div><div class="btn-row">' + (c.status === 'pending' ? '<button class="btn btn--primary" data-act="court-approve" data-id="' + c.id + '">Approve</button>' : '') + '<button class="btn btn--ghost" data-act="court-edit" data-id="' + c.id + '">' + ico('edit') + ' Edit court</button><button class="btn btn--danger" data-act="court-delete" data-id="' + c.id + '">Delete</button></div>' : '') +
+      (S.isAdmin && !c.duke ? '<div class="sec">Admin</div><div class="btn-row">' + (c.status === 'pending' ? '<button class="btn btn--primary" data-act="court-approve" data-id="' + c.id + '">Approve</button>' : '') + '<button class="btn btn--ghost" data-act="nav" data-to="#/admin/courts/' + c.id + '">' + ico('edit') + ' Edit in admin</button><button class="btn btn--danger" data-act="court-delete" data-id="' + c.id + '">Delete</button></div>' : '') +
     '</div>';
     if (window.L && c.lat != null) {
       miniMap = L.map('courtMap', { zoomControl: false, attributionControl: false, dragging: !L.Browser.mobile, scrollWheelZoom: false }).setView([c.lat, c.lng], 16);
@@ -798,8 +813,9 @@ function mountCourt(el, params) {
     }
   };
   draw();
-  const off = onData(k => { if (['courts', 'presence', 'matches', 'coaches'].includes(k)) draw(); });
-  return () => { off(); if (miniMap) miniMap.remove(); };
+  const off = onData(k => { if (['courts', 'presence', 'matches', 'coaches', 'hitters', 'chats'].includes(k)) draw(); });
+  const tick = setInterval(draw, 5 * 60000); // keeps "Open now" right
+  return () => { off(); clearInterval(tick); if (miniMap) miniMap.remove(); };
 }
 function openCourtSubmit(pre) {
   pre = pre || {};
@@ -849,7 +865,7 @@ function openCourtSubmit(pre) {
   });
 }
 /* ---------- court photos (stored in rubix_courts/{id}/photos/main, cover thumb on the court) ---------- */
-const COURT_PHOTOS_MAX = 3;
+const COURT_PHOTOS_MAX = 5;
 function bindCourtPhotos(box, initial) {
   const st = { photos: (initial || []).slice(0, COURT_PHOTOS_MAX) };
   const paint = () => {
@@ -860,7 +876,7 @@ function bindCourtPhotos(box, initial) {
     const x = e.target.closest('.ph__x'); if (x) { st.photos.splice(Number(x.dataset.i), 1); paint(); return; }
     if (e.target.closest('[data-add]')) {
       const f = await pickImage(); if (!f) return;
-      try { st.photos.push(await compressImage(f, 1000, 0.72)); paint(); } catch (err) { toast(err.message, 'error'); }
+      try { st.photos.push(await compressImage(f, 960, 0.7)); paint(); } catch (err) { toast(err.message, 'error'); }
     }
   });
   paint();
@@ -875,7 +891,7 @@ function courtGalleryHTML(c, photos) {
 
 /* booking contact for a court (admin sets it) */
 function bookingContactOptions(sel) {
-  const people = Array.from(S.players.values()).filter(p => !p.banned && (isCoach(p.uid) || p.role === 'admin' || S.dukeCoaches.some(k => k.uid === p.uid) || p.uid === sel))
+  const people = Array.from(S.players.values()).filter(p => !banActive(p) && (isCoach(p.uid) || p.role === 'admin' || S.dukeCoaches.some(k => k.uid === p.uid) || p.uid === sel))
     .sort((a, b) => a.name.localeCompare(b.name));
   return '<option value="">— Nobody (use name & phone below) —</option>' + people.map(p => '<option value="' + p.uid + '"' + (sel === p.uid ? ' selected' : '') + '>' + esc(p.name) + (isCoach(p.uid) ? ' · Coach' : ' · Admin') + '</option>').join('');
 }
@@ -925,87 +941,4 @@ Object.assign(ACT, {
   'court-delete': async (el) => { if (await confirmSheet('Delete this court?', '', 'Delete', true)) { await col('courts').doc(el.dataset.id).delete(); history.back(); } }
 });
 
-/* ============================================================
-   ADMIN (courts · reports · players / national team)
-   ============================================================ */
-const ADM = { tab: 'courts', q: '' };
-function mountAdmin(el) {
-  if (!S.isAdmin) { el.innerHTML = '<div class="page">' + pageHead('Admin', { back: true }) + emptyCard('lock', 'Admins only', '') + '</div>'; return; }
-  let reports = [];
-  const draw = () => {
-    const pending = S.courts.filter(c => c.status === 'pending');
-    const open = reports.filter(r => r.status === 'open');
-    const pendingVendors = Array.from(S.vendors.values()).filter(v => v.status === 'pending').length;
-    const pendingCoaches = Array.from(S.coaches.values()).filter(v => v.status === 'pending').length;
-    const pendingComms = S.communities.filter(c => c.status === 'pending').length;
-    let body = '';
-    if (ADM.tab === 'courts') {
-      body = pending.length ? pending.map(c => { const by = playerById(c.submittedBy) || {}; return '<div class="card card--pad"><b>' + esc(c.name) + '</b><div class="muted small">' + esc(c.address || '') + ' · ' + esc(c.surface) + ' · ' + (c.courtCount || 1) + ' courts · by ' + esc(by.name || '—') + '</div>' + (c.notes ? '<p class="bio">' + esc(c.notes) + '</p>' : '') +
-        '<div class="btn-row mt-s"><button class="btn btn--ghost" data-act="nav" data-to="#/court/' + c.id + '">View on map</button><button class="btn btn--danger" data-act="court-reject" data-id="' + c.id + '">Reject</button><button class="btn btn--primary" data-act="court-approve" data-id="' + c.id + '">Approve</button></div></div>'; }).join('')
-        : emptyCard('ball', 'No courts waiting', 'New court submissions appear here.');
-    }
-    if (ADM.tab === 'reports') {
-      body = reports.length ? reports.map(r => { const a = playerById(r.reporterId) || { name: '?' }, t = playerById(r.targetId) || { uid: r.targetId, name: 'Removed player' };
-        return '<div class="card card--pad ' + (r.status !== 'open' ? 'is-dim' : '') + '"><div class="row-flex"><span class="badge badge--red">' + esc(r.type) + '</span><span class="muted small">' + timeAgo(r.createdAt) + '</span><div class="grow"></div>' + (r.status !== 'open' ? '<span class="badge">' + esc(r.action || 'resolved') + '</span>' : '') + '</div>' +
-          '<div class="mt-s small">' + esc(a.name) + ' reported <b data-act="nav" data-to="#/player/' + t.uid + '" style="cursor:pointer">' + esc(t.name) + '</b></div>' +
-          (r.text ? '<p class="bio">“' + esc(r.text) + '”</p>' : '') + (r.context ? '<p class="muted small">' + esc(r.context) + '</p>' : '') +
-          (r.status === 'open' ? '<div class="btn-row mt-s"><button class="btn btn--ghost" data-act="rep-resolve" data-id="' + r.id + '" data-a="dismissed">Dismiss</button><button class="btn btn--ghost" data-act="rep-resolve" data-id="' + r.id + '" data-a="warned">Warned</button><button class="btn btn--danger" data-act="rep-resolve" data-id="' + r.id + '" data-a="banned" data-target="' + r.targetId + '">Ban player</button></div>' : '') + '</div>'; }).join('')
-        : emptyCard('flag', 'No reports', '');
-    }
-    if (ADM.tab === 'vendors') body = adminVendorsHTML();
-    if (ADM.tab === 'coaches') body = adminCoachesHTML();
-    if (ADM.tab === 'communities') body = adminCommunitiesHTML();
-    if (ADM.tab === 'data') body = adminDataHTML();
-    if (ADM.tab === 'cleanup') body = '<div class="card card--pad"><b>Remove content older than ' + RETAIN_DAYS + ' days</b><p class="muted small mt-s">New chats, messages, posts and comments are deleted automatically by Firestore once the TTL policy is on (see README). Use this once to clear older content created before the update.</p><button class="btn btn--danger btn--block mt" data-act="adm-cleanup">Clean up now</button></div>';
-    if (ADM.tab === 'players') {
-      const list = Array.from(S.players.values()).filter(p => !ADM.q || p.name.toLowerCase().includes(ADM.q.toLowerCase())).sort((a, b) => (b.isNational - a.isNational) || a.name.localeCompare(b.name));
-      body = '<div class="search">' + ico('search') + '<input id="admq" placeholder="Search players…" value="' + esc(ADM.q) + '"></div><div class="card">' + list.map(p =>
-        '<div class="row">' + avatarHTML(p, 'sm') + '<div class="row__main"><div class="row__t">' + esc(p.name) + (p.banned ? '<span class="badge badge--red">Banned</span>' : '') + (p.role === 'admin' ? '<span class="badge badge--dark">Admin</span>' : '') + '</div><div class="row__s">NTRP ' + esc(p.level) + ' · rating ' + ratingOf(p.uid) + (p.isNational ? ' · National #' + (p.rankN || '?') : '') + '</div></div>' +
-        '<button class="btn btn--ghost btn--sm" data-act="adm-player" data-id="' + p.uid + '">Manage</button></div>').join('') + '</div>';
-    }
-    el.innerHTML = '<div class="page">' + pageHead('Admin', { back: true }) +
-      '<div class="seg seg--scroll"><button class="seg__b ' + (ADM.tab === 'courts' ? 'is-on' : '') + '" data-act="adm-tab" data-v="courts">Courts' + (pending.length ? ' · ' + pending.length : '') + '</button>' +
-      '<button class="seg__b ' + (ADM.tab === 'reports' ? 'is-on' : '') + '" data-act="adm-tab" data-v="reports">Reports' + (open.length ? ' · ' + open.length : '') + '</button>' +
-      '<button class="seg__b ' + (ADM.tab === 'vendors' ? 'is-on' : '') + '" data-act="adm-tab" data-v="vendors">Vendors' + (pendingVendors ? ' · ' + pendingVendors : '') + '</button>' +
-      '<button class="seg__b ' + (ADM.tab === 'coaches' ? 'is-on' : '') + '" data-act="adm-tab" data-v="coaches">Coaches' + (pendingCoaches ? ' · ' + pendingCoaches : '') + '</button>' +
-      '<button class="seg__b ' + (ADM.tab === 'communities' ? 'is-on' : '') + '" data-act="adm-tab" data-v="communities">Communities' + (pendingComms ? ' · ' + pendingComms : '') + '</button>' +
-      '<button class="seg__b ' + (ADM.tab === 'players' ? 'is-on' : '') + '" data-act="adm-tab" data-v="players">Players</button>' +
-      '<button class="seg__b ' + (ADM.tab === 'data' ? 'is-on' : '') + '" data-act="adm-tab" data-v="data">Data</button>' +
-      '<button class="seg__b ' + (ADM.tab === 'cleanup' ? 'is-on' : '') + '" data-act="adm-tab" data-v="cleanup">Clean-up</button></div>' + body + '</div>';
-    const q = $('#admq'); if (q) q.oninput = debounce(() => { ADM.q = q.value; const pos = q.selectionStart; draw(); const n = $('#admq'); n.focus(); n.setSelectionRange(pos, pos); }, 200);
-  };
-  draw();
-  const unsub = col('reports').orderBy('createdAt', 'desc').limit(100).onSnapshot(s => { reports = s.docs.map(d => ({ id: d.id, ...d.data() })); draw(); }, () => {});
-  const off = onData(k => { if (['courts', 'players', 'vendors', 'coaches', 'communities'].includes(k) && (!document.activeElement || document.activeElement.id !== 'admq')) draw(); });
-  return () => { unsub(); off(); };
-}
-Object.assign(ACT, {
-  'adm-tab': (el) => { ADM.tab = el.dataset.v; renderRoute(); },
-  'rep-resolve': async (el) => {
-    try {
-      if (el.dataset.a === 'banned') {
-        if (!(await confirmSheet('Ban this player?', 'They can\'t post, message or send requests, and are hidden from the map.', 'Ban', true))) return;
-        await col('players').doc(el.dataset.target).update({ banned: true });
-        await col('presence').doc(el.dataset.target).set({ available: false }, { merge: true }).catch(() => {});
-      }
-      await col('reports').doc(el.dataset.id).update({ status: 'resolved', action: el.dataset.a, resolvedBy: S.me.uid, resolvedAt: FV.serverTimestamp() });
-      toast('Report ' + el.dataset.a);
-    } catch (e) { toast(friendlyError(e), 'error'); }
-  },
-  'adm-player': (el) => {
-    const p = playerById(el.dataset.id);
-    const m = openSheet('<div class="row-flex">' + avatarHTML(p, 'md') + '<div><h3 class="sheet-title">' + esc(p.name) + '</h3><div class="muted small">' + esc(p.city || '') + ' · NTRP ' + esc(p.level) + '</div></div></div>' +
-      '<label class="row-flex mt"><input type="checkbox" id="ap-nat" ' + (p.isNational ? 'checked' : '') + '> <b>National team</b></label>' +
-      '<label class="label">National rank</label><input class="input" id="ap-rank" type="number" min="1" value="' + (p.rankN || '') + '">' +
-      '<label class="row-flex mt"><input type="checkbox" id="ap-admin" ' + (p.role === 'admin' ? 'checked' : '') + '> <b>Admin</b></label>' +
-      '<label class="row-flex mt-s"><input type="checkbox" id="ap-ban" ' + (p.banned ? 'checked' : '') + '> <b>Banned</b></label>' +
-      '<button class="btn btn--dark btn--block btn--lg mt" id="ap-save">Save</button>');
-    $('#ap-save', m.el).onclick = (e) => busy(e.currentTarget, async () => {
-      const nat = $('#ap-nat', m.el).checked;
-      try {
-        await col('players').doc(p.uid).update({ isNational: nat, rankN: nat ? (parseInt($('#ap-rank', m.el).value, 10) || null) : null, role: $('#ap-admin', m.el).checked ? 'admin' : 'player', banned: $('#ap-ban', m.el).checked });
-        m.close(); toast('Saved', 'ok');
-      } catch (err) { toast(friendlyError(err), 'error'); }
-    });
-  }
-});
+/* The admin console lives in admin.js (v7). */

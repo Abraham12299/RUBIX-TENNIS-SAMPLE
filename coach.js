@@ -38,7 +38,12 @@ function mountCoach(el) {
       : status === 'suspended' ? '<div class="status-card">' + ico('lock', 'ico--lg') + '<b>Your coach listing is paused</b><span>Contact a RUBIX admin to reopen it.</span></div>'
       : '<div class="promo"><div class="promo__eyebrow">RUBIX COACHES</div><h2>Get booked at your courts</h2><p>Apply once. When an admin approves you, players who select your courts see your profile, rate and contact — even when you\'re offline.</p></div>';
     const rejected = status === 'rejected' ? '<div class="notice notice--red"><b>Your last application wasn\'t approved.</b>' + (c.rejectReason ? ' Reason: ' + esc(c.rejectReason) : '') + ' Update it and apply again.</div>' : '';
-    el.innerHTML = '<div class="page page--narrow">' + pageHead(status === 'approved' ? 'My coaching profile' : 'Become a coach', { back: true }) + banner + rejected +
+    const mine = status === 'approved' ? (c.courtIds || []).map(id => courtById(id)).filter(Boolean) : [];
+    const manage = mine.length ? '<div class="sec">Your courts <small>' + mine.length + '</small></div><p class="muted small" style="margin:-4px 0 10px">Set opening hours, prices and photos. Players see them on the court page and the map.</p><div class="card">' +
+      mine.map(ct => { const st = openState(courtInfo(ct).week); return '<div class="row" data-act="nav" data-to="#/court/' + ct.id + '/manage"><div class="thumb">' + (ct.thumb ? '<img src="' + esc(ct.thumb) + '" alt="">' : ico('ball')) + '</div>' +
+        '<div class="row__main"><div class="row__t">' + esc(ct.name) + (ct.duke ? ' <span class="badge badge--dark">DUKETENNIS</span>' : '') + '</div><div class="row__s">' + (st ? esc(st.label) : 'No hours set yet') + (priceFromText(ct) ? ' · ' + priceFromText(ct) : '') + '</div></div>' +
+        '<span class="btn btn--ghost btn--sm">' + ico('edit') + ' Manage</span></div>'; }).join('') + '</div>' : '';
+    el.innerHTML = '<div class="page page--narrow">' + pageHead(status === 'approved' ? 'My coaching profile' : 'Become a coach', { back: true }) + banner + rejected + (status === 'approved' && typeof coachHitterRequestsHTML === 'function' ? '<div id="co-hit">' + coachHitterRequestsHTML() + '</div>' : '') + manage +
       (status === 'suspended' ? '' : '<div id="coform">' + coachFormHTML(c) + '</div>' +
         (status === 'none' || status === 'rejected' ? '<label class="row-flex mt small"><input type="checkbox" id="co-ok"> I coach tennis and the details above are true.</label>' : '') +
         '<button class="btn btn--dark btn--block btn--lg mt" id="co-go">' + (status === 'approved' ? 'Save changes' : status === 'pending' ? 'Update application' : 'Submit application') + '</button>' +
@@ -64,10 +69,10 @@ function mountCoach(el) {
     };
   };
   let last = null;
-  const sig = () => { const c = coachOf(S.me.uid); return c ? c.status + (c.rejectReason || '') : 'none'; };
+  const sig = () => { const c = coachOf(S.me.uid); return (c ? c.status + (c.rejectReason || '') : 'none') + '|' + allCourts().length + '|' + ((c && c.courtIds) || []).join(','); };
   const maybe = () => { if (!S.ready.coaches) { el.innerHTML = '<div class="loading"><span class="spin"></span></div>'; return; } const n = sig(); if (n !== last) { last = n; draw(); } };
   maybe();
-  return onData(k => { if (k === 'coaches' || k === 'courts') maybe(); });
+  return onData(k => { if (k === 'coaches' || k === 'courts') maybe(); if (k === 'hitters' || k === 'players') { const h = $('#co-hit'); if (h && typeof coachHitterRequestsHTML === 'function') h.innerHTML = coachHitterRequestsHTML(); } });
 }
 
 /* ---------- admin: coach applications ---------- */
@@ -132,7 +137,7 @@ Object.assign(ACT, {
         await delAll(old.docs);
         if (toMs(c.data().updatedAt) && toMs(c.data().updatedAt) < cutoff.toMillis()) { const rest = await c.ref.collection('messages').get(); await delAll(rest.docs); await c.ref.delete(); n++; }
       }
-      toast('Removed ' + n + ' old item' + (n === 1 ? '' : 's'), 'ok');
+      toast('Removed ' + n + ' old item' + (n === 1 ? '' : 's'), 'ok'); logAdmin('cleanup', 'data', '', n + ' items'); if (typeof AD !== 'undefined') { AD.cleanupCount = null; renderRoute(); }
     } catch (e) { toast(friendlyError(e), 'error'); }
   })
 });

@@ -1,0 +1,14 @@
+/* RUBIX settings for push alerts, calls and RUBIX RALLY (all on your free Supabase project).
+   Only public values go here — this file is visible to everyone who opens the app.
+   - supabaseUrl:   Supabase → Connect → Project URL
+   - supabaseKey:   Supabase → Settings → API Keys → Publishable key (sb_publishable_…)
+   - vapidPublicKey: the PUBLIC key from setup.html → "Push alert keys"
+   NEVER put the secret key (sb_secret_… / service_role), the VAPID private key or the Firebase
+   service account here. Those go into Supabase → Edge Functions → Secrets only.
+   Leave the values empty and the app still works: alerts then only show while RUBIX is open,
+   calls use public servers only, and RALLY runs in test mode. */
+window.RUBIX_CONFIG = {
+  supabaseUrl: "",
+  supabaseKey: "",
+  vapidPublicKey: ""
+};

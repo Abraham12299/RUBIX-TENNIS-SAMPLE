@@ -101,11 +101,15 @@ function resumePresence() {
 /* ---------------- requests ---------------- */
 function requestExpiry(when) {
   const n = nowMs();
-  if (when === 'now') return n + 30 * 60000;
+  if (when === 'now') return n + NOW_REQUEST_MS; // live requests last 3 minutes and widen 5 → 10 → 25 km
   if (when === '1h') return n + 90 * 60000;
   if (when === 'today') { const d = new Date(); d.setHours(23, 59, 0, 0); return Math.max(d.getTime(), n + 60 * 60000); }
   return n + 36 * 3600000;
 }
+const NOW_REQUEST_MS = 3 * 60000;
+const NOW_STEPS = [[0, 5], [60, 10], [120, 25]]; // seconds since the request was sent → radius in km
+function reqAgeSec(r) { return Math.max(0, (nowMs() - (r.startMs || toMs(r.createdAt) || nowMs())) / 1000); }
+function reqRadiusKm(r) { if (!r || r.when !== 'now' || r.toId) return REQUEST_RADIUS_KM; const a = reqAgeSec(r); let km = 5; NOW_STEPS.forEach(([t, k]) => { if (a >= t) km = k; }); return km; }
 const WHEN_LABEL = { now: 'Now', '1h': 'In 1 hour', today: 'Later today', tomorrow: 'Tomorrow' };
 function activeRequest() { return S.myRequests.find(r => r.status === 'open' && toMs(r.expiresAt) > nowMs()) || null; }
 function dismissedSet() { try { return new Set(JSON.parse(localStorage.getItem('rubix-dismissed') || '[]')); } catch (e) { return new Set(); } }
@@ -123,7 +127,7 @@ function requestReachesMe(r) {
   if (!S.available) return false;
   if (r.levelMin != null && (parseFloat(S.me.level) < r.levelMin || parseFloat(S.me.level) > r.levelMax)) return false;
   const d = haversineKm(S.myLoc, r.lat != null ? { lat: r.lat, lng: r.lng } : null);
-  if (d != null) return d <= REQUEST_RADIUS_KM;
+  if (d != null) return d <= reqRadiusKm(r);
   return (r.city || '').toLowerCase() === (S.me.city || '').toLowerCase() || r.region === S.me.region;
 }
 function incomingRequests() { return S.openRequests.filter(requestReachesMe).sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt)); }
@@ -132,7 +136,7 @@ function reachableCount(r) {
     if (p.uid === S.me.uid || !isAvailable(p.uid)) return false;
     if (r.levelMin != null && (parseFloat(p.level) < r.levelMin || parseFloat(p.level) > r.levelMax)) return false;
     const d = haversineKm(r.lat != null ? r : S.myLoc, playerLoc(p.uid));
-    return d == null || d <= REQUEST_RADIUS_KM;
+    return d == null || d <= reqRadiusKm(r);
   }).length;
 }
 
@@ -173,8 +177,13 @@ function openRequestForm(opts) {
         note: $('#rq-note', m.el).value.trim(),
         lat: anchor ? blurCoord(anchor.lat) : null, lng: anchor ? blurCoord(anchor.lng) : null,
         city: S.me.city || '', region: S.me.region || '',
-        status: 'open', declinedBy: [], expiresAt: requestExpiry(st.when), createdAt: FV.serverTimestamp()
+        status: 'open', declinedBy: [], expiresAt: requestExpiry(st.when), startMs: nowMs(), createdAt: FV.serverTimestamp()
       });
+      if (typeof notify === 'function') {
+        const body = uname(S.me) + ' · ' + st.type + ' · ' + WHEN_LABEL[st.when] + (court ? ' at ' + court.name : '');
+        if (target) notify([target.uid], { kind: 'nearby', title: 'Invite to play', body, hash: '#/discover', tag: 'req-' + ref.id, ttl: Math.round((requestExpiry(st.when) - nowMs()) / 1000) });
+        else pushRequestWaves(ref.id, { lat: anchor ? anchor.lat : null, lng: anchor ? anchor.lng : null, when: st.when, levelMin: target || st.level === 'any' ? null : lvl - 0.5, levelMax: target || st.level === 'any' ? null : lvl + 0.5 }, body);
+      }
       m.close();
       toast(target ? 'Invite sent to ' + firstName(target) : 'Looking for a partner…', 'ok');
       if (target) {
@@ -207,6 +216,7 @@ async function acceptRequest(id) {
     return;
   }
   const from = playerById(req.fromId);
+  if (typeof notify === 'function') notify([req.fromId], { kind: 'accepted', title: 'Matched! 🎾', body: uname(S.me) + ' accepted your ' + (req.type || '').toLowerCase() + ' request', hash: '#/discover', tag: 'acc-' + id });
   try { await ensureMeetup(id, req.fromId, { courtId: req.courtId, courtName: req.courtName }); } catch (e) { console.warn('meetup', e); }
   try {
     const chatId = await ensureChat(req.fromId);
@@ -245,14 +255,15 @@ function renderIncoming() {
   }
   const d = haversineKm(S.myLoc, r.lat != null ? r : null);
   const minsLeft = Math.max(0, Math.round((toMs(r.expiresAt) - nowMs()) / 60000));
+  const secLeft = Math.max(0, Math.round((toMs(r.expiresAt) - nowMs()) / 1000));
   root.innerHTML =
     '<div class="incoming">' +
       '<div class="incoming__top"><span class="pulse-dot"></span>' + (r.toId ? 'DIRECT INVITE' : 'NEW PLAY REQUEST') + (list.length > 1 ? ' · ' + list.length : '') +
-        '<span class="incoming__timer">' + (minsLeft > 90 ? 'Open' : minsLeft + ' min left') + '</span>' +
+        '<span class="incoming__timer" data-exp="' + toMs(r.expiresAt) + '">' + (minsLeft > 90 ? 'Open' : r.when === 'now' ? Math.floor(secLeft / 60) + ':' + String(secLeft % 60).padStart(2, '0') + ' left' : minsLeft + ' min left') + '</span>' +
         '<button class="incoming__x" data-act="req-later" data-id="' + r.id + '" aria-label="Hide for now" title="Hide for now">' + ico('close') + '</button></div>' +
       '<div class="row-flex">' + avatarHTML(from, 'md') +
-        '<div class="grow"><div class="incoming__name">' + esc(from.name) + ' <span class="lvl">' + esc(from.level || '') + '</span></div>' +
-        '<div class="incoming__meta">' + esc(r.type) + ' · ' + esc(WHEN_LABEL[r.when] || '') + (d != null ? ' · ' + fmtKm(d) : '') + (r.courtName ? ' · ' + esc(r.courtName) : '') + '</div>' +
+        '<div class="grow"><div class="incoming__name">' + esc(uname(from)) + ' <span class="lvl">' + esc(from.level || '') + '</span></div>' +
+        (from.handle ? '<div class="incoming__real">' + esc(from.name || '') + '</div>' : '') + '<div class="incoming__meta">' + esc(r.type) + ' · ' + esc(WHEN_LABEL[r.when] || '') + (d != null ? ' · ' + fmtKm(d) : '') + (r.courtName ? ' · ' + esc(r.courtName) : '') + '</div>' +
         (r.note ? '<div class="incoming__note">“' + esc(r.note) + '”</div>' : '') + '</div></div>' +
       '<div class="btn-row"><button class="btn btn--ghost" data-act="req-decline" data-id="' + r.id + '">Decline</button>' +
       '<button class="btn btn--primary" data-act="req-accept" data-id="' + r.id + '">Accept</button></div>' +
@@ -287,7 +298,7 @@ function mountDiscover(el) {
   if (!S.myLoc && !S.locDenied) getLocation(false).then(loc => { if (loc && DISC.map) DISC.map.setView([loc.lat, loc.lng], 14); });
 
   const off = onData(kind => {
-    if (['players', 'presence', 'myLoc', 'courts', 'tick', 'matches', 'vendors', 'listings', 'coaches', 'communities'].includes(kind)) { refreshMarkers(); renderPanel(); renderAvailPill(); }
+    if (['players', 'presence', 'myLoc', 'courts', 'tick', 'matches', 'vendors', 'listings', 'coaches', 'communities', 'hitters', 'features', 'notifs'].includes(kind)) { refreshMarkers(); renderPanel(); renderAvailPill(); }
     if (kind === 'myRequests' || kind === 'requests' || kind.startsWith('accepted:')) { renderPanel(); refreshRadar(); }
   });
   return () => { off(); if (DISC.map) { DISC.map.remove(); DISC.map = null; } DISC.markers.clear(); DISC.meMarker = null; DISC.radar = null; };
@@ -434,7 +445,7 @@ function refreshMarkers() {
   S.presence.forEach((p, uid) => {
     if (!S.me || uid === S.me.uid || !presenceFresh(p) || p.lat == null) return;
     const pl = playerById(uid);
-    if (!pl || pl.banned || isBlocked(uid)) return;
+    if (!pl || banActive(pl) || isBlocked(uid)) return;
     const isSel = sel && sel.type === 'player' && sel.id === uid;
     markerFor('p:' + uid, [p.lat, p.lng],
       '<div class="mpin mpin--player' + (isSel ? ' is-sel' : '') + '">' + avatarHTML(pl, 'pin') + '<span class="mpin__lvl">' + esc(pl.level) + '</span></div>', 46,
@@ -485,8 +496,10 @@ function renderPanel() {
   const req = activeRequest();
   const matched = recentMatchRequest();
   let html = '';
+  const lapsed = !matched && !req ? expiredNowRequest() : null;
   if (matched) html = matchedCard(matched);
-  else if (req) html = searchingCard(req);
+  else if (req) html = req.when === 'now' && !req.toId ? playNowCard(req) : searchingCard(req);
+  else if (lapsed) html = noOneFreeCard(lapsed);
   else if (DISC.selected) html = selectedCard();
   else html = snoozedInvites() + homePanel();
   body.innerHTML = html;
@@ -503,7 +516,7 @@ function snoozedInvites() {
   }).join('');
 }
 function homePanel() {
-  const players = Array.from(S.players.values()).filter(p => p.uid !== S.me.uid && !p.banned && !isBlocked(p.uid));
+  const players = Array.from(S.players.values()).filter(p => p.uid !== S.me.uid && !banActive(p) && !isBlocked(p.uid));
   const avail = players.filter(p => isAvailable(p.uid)).map(p => ({ p, d: distanceTo(p.uid) })).sort((a, b) => (a.d ?? 999) - (b.d ?? 999));
   const best = (avail.length ? avail.map(x => x.p) : players).map(p => ({ p, s: matchScore(S.me, p) })).sort((a, b) => b.s - a.s)[0];
   const liveNow = watchableLive();
@@ -539,7 +552,8 @@ function homePanel() {
   return locBanner + '<div class="panel__head">' +
       '<div class="hello"><div class="hello__t">' + greeting() + ', ' + esc(firstName(S.me)) + '</div>' +
       '<div class="hello__s">' + (S.available ? '<span class="dot dot--on"></span>You\'re visible to nearby players' : '<span class="dot"></span>You\'re offline — go available to get requests') + '</div></div>' +
-    '</div>' +
+      '<button class="icon-btn icon-btn--flat bell-btn" data-act="nav" data-to="#/alerts" aria-label="Notifications">' + ico('bell') + (typeof unreadNotifs === 'function' && unreadNotifs() ? '<span class="nbadge">' + Math.min(9, unreadNotifs()) + '</span>' : '') + '</button>' +
+    '</div>' + (typeof rallyTileHTML === 'function' && typeof rallyOpenToAll === 'function' && rallyOpenToAll() ? rallyTileHTML() : '') +
     '<button class="where" data-act="find-partner"><span class="where__ico">' + ico('search') + '</span><span class="where__t">Find a hitting partner</span><span class="where__now">' + ico('bolt', 'ico--xs') + ' Now</span></button>' +
     '<div class="quick">' +
       '<button class="quick__b" data-act="toggle-available"><span class="quick__i ' + (S.available ? 'is-on' : '') + '">' + ico('power') + '</span>' + (S.available ? 'Go offline' : 'Go available') + '</button>' +
@@ -639,13 +653,14 @@ function selectedCard() {
     (c.thumb ? '<div class="sel__photo" data-act="nav" data-to="#/court/' + c.id + '"><img src="' + esc(c.thumb) + '" alt=""></div>' : '') +
     '<div class="sel__hero"><div class="sq sq--lg">' + ico('ball') + '</div><div class="grow"><div class="sel__name">' + esc(c.name) + '</div>' +
     '<div class="muted small">' + esc(c.address || '') + (d != null ? ' · ' + fmtKm(d) : '') + '</div>' +
-    '<div class="badges">' + (c.surface ? '<span class="badge">' + esc(c.surface) + '</span>' : '') + (c.courtCount ? '<span class="badge">' + c.courtCount + ' courts</span>' : '') + (c.hours ? '<span class="badge">' + esc(c.hours) + '</span>' : '') + '</div></div></div>' +
+    '<div class="badges">' + (c.surface ? '<span class="badge">' + esc(c.surface) + '</span>' : '') + (c.courtCount ? '<span class="badge">' + c.courtCount + ' courts</span>' : '') + courtStatusBadge(c) + '</div>' + (priceFromText(c) ? '<div class="sel__price">' + priceFromText(c) + '</div>' : '') + '</div></div>' +
     courtContactHTML(c) +
     courtCoachesHTML(c) +
+    (typeof hittersAtCourt === 'function' && !c.osm && hittersAtCourt(c.id).length ? '<button class="sel__hitters" data-act="nav" data-to="#/court/' + c.id + '">' + ico('ball') + '<span class="grow"><b>' + hittersAtCourt(c.id).length + ' hitter' + (hittersAtCourt(c.id).length > 1 ? 's' : '') + ' at this court</b><small>From ' + rateText(hittersAtCourt(c.id).slice().sort((a, b) => a.rate - b.rate)[0]) + '</small></span>' + ico('chev') + '</button>' : '') +
     (near.length ? '<div class="sec">Available near this court <small>' + near.length + '</small></div>' + near.map(p => playerRow(p, distanceTo(p.uid), true)).join('') : '<p class="muted small mt">No one is available near this court right now.</p>') +
     '<button class="btn btn--dark btn--block btn--lg mt" data-act="find-partner" data-court="' + c.id + '">' + ico('search') + ' Find a partner here</button>' +
     '<div class="btn-row mt-s"><a class="btn btn--ghost" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=' + c.lat + ',' + c.lng + '">' + ico('nav') + ' Directions</a>' +
-    (c.osm ? '<button class="btn btn--ghost" data-act="court-from-osm" data-id="' + c.id + '">' + ico('plus') + ' Add to RUBIX</button>' : c.duke ? '' : '<button class="btn btn--ghost" data-act="nav" data-to="#/court/' + c.id + '">Details</button>') + '</div>' +
+    (c.osm ? '<button class="btn btn--ghost" data-act="court-from-osm" data-id="' + c.id + '">' + ico('plus') + ' Add to RUBIX</button>' : '<button class="btn btn--ghost" data-act="nav" data-to="#/court/' + c.id + '">Hours, prices &amp; photos</button>') + '</div>' +
     (c.osm ? '<p class="muted small mt-s">This court comes from OpenStreetMap and hasn\'t been checked by RUBIX yet.</p>' : '') +
   '</div>';
 }

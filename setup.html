@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>RUBIX setup · RUBIX RALLY online setup</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:ital,wght@0,500;0,700;0,900;1,900&display=swap">
+<style>
+:root{color-scheme:light}*{box-sizing:border-box;min-width:0}body{margin:0;background:#fff;color:#0d1540;font:500 17px/1.55 Rubik,system-ui,sans-serif}
+header{background:#2f5bff;color:#fff;padding:34px 20px 30px}header>*,main{max-width:680px;margin-inline:auto}h1{font-weight:900;font-style:italic;font-size:44px;line-height:1.02;margin:0 auto 10px}header p{margin-block:0}
+main{padding:26px 20px 60px;display:grid;gap:18px}h2{font-weight:900;font-size:25px;line-height:1.15;margin:14px 0 0}ol,p{margin:0}ol{padding-left:24px;display:grid;gap:7px}
+label{display:grid;gap:6px;font-weight:700}input{font:inherit;height:54px;border-radius:12px;border:2px solid #7f97ff;padding:0 14px;width:100%;color:inherit;background:#fff}button{font:inherit;font-weight:900;min-height:54px;border:0;border-radius:13px;background:#d3f53a;color:#0d1540;padding:0 22px;box-shadow:0 4px 0 #8fae10;cursor:pointer}button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #2f5bff;outline-offset:2px}
+.w{background:#ffe3de;border-radius:13px;padding:13px 16px}#out{border-radius:13px;padding:14px 16px;background:#e7ecf8;font-weight:700}#out.ok{background:#e4f8a0}#out.no{background:#ffd9d2}pre{margin:0;background:#0d1540;color:#fff;border-radius:13px;padding:15px;overflow-x:auto;font-size:14px;line-height:1.5}.hide{display:none}a{color:#1f45e0}
+</style>
+</head>
+<body>
+<header><h1>RUBIX TENNIS · Supabase setup</h1><p>For push alerts, reminders, calls and RUBIX RALLY online play. Test your two Supabase values, make your alert keys, then copy the finished settings into config.js.</p></header>
+<main>
+<h2>1. Find your two values</h2>
+<ol><li>Open your project at <a href="https://supabase.com/dashboard" target="_blank" rel="noopener">supabase.com/dashboard</a>.</li><li>Press <b>Connect</b> and copy the <b>Project URL</b>.</li><li>Open <b>Settings</b>, then <b>API Keys</b>, and copy the <b>Publishable key</b>.</li></ol>
+<p class="w"><b>Never use the secret key here</b> (sb_secret_… or service_role). It gives full control of your project. The publishable key is made to be public.</p>
+<h2>2. Test them</h2>
+<form id="f" style="display:grid;gap:14px"><label>Project URL<input id="u" placeholder="https://abcd1234.supabase.co" autocomplete="off" spellcheck="false"></label><label>Publishable key<input id="k" placeholder="sb_publishable_…" autocomplete="off" spellcheck="false"></label><button>Test connection</button></form>
+<p id="out" class="hide" role="status"></p>
+<h2>3. Make your alert keys (VAPID)</h2>
+<p>Phones only accept push alerts signed with your own key pair. Make it once, here in your browser. Nothing leaves this page.</p>
+<button type="button" id="vg">Make alert keys</button>
+<div id="vk" style="display:none;gap:10px"><label>Public key (goes into config.js, safe to share)<input id="vpub" readonly></label>
+<label>Private key (secret)<input id="vpriv" readonly></label>
+<p class="w"><b>The private key is a secret.</b> Copy it straight into Supabase → Edge Functions → Secrets as <b>VAPID_PRIVATE_KEY</b>, and the public key as <b>VAPID_PUBLIC_KEY</b>. Never put the private key in config.js, never upload it, never paste it in a chat. If you lose it, make new keys: everyone just turns alerts on again.</p>
+<button type="button" id="vcp">Copy private key</button></div>
+<section id="res" class="hide" style="display:none;gap:12px"><h2>4. Copy into config.js</h2><p>Replace everything in <b>config.js</b> with this, save it, and upload it with the other files.</p><pre id="cfg"></pre><button id="cp">Copy settings</button></section>
+<p>Nothing you type here is saved or sent anywhere except to your own Supabase project for the test.</p>
+</main>
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
+<script>
+{
+const $=i=>document.getElementById(i),bare=v=>String(v||'').trim().replace(/^[A-Z][A-Z0-9_]*\s*=\s*/,'').replace(/^["'`]+|["'`;,]+$/g,'').trim(),raw=window.RUBIX_CONFIG||{},c={supabaseUrl:bare(raw.supabaseUrl),supabaseKey:bare(raw.supabaseKey),vapidPublicKey:bare(raw.vapidPublicKey)};$('u').value=c.supabaseUrl||'';if(!/^sb_secret/.test(c.supabaseKey||''))$('k').value=c.supabaseKey||'';
+const out=(t,k='')=>{$('out').textContent=t;$('out').className=k},secret=k=>{if(/^sb_secret_/.test(k))return true;try{return JSON.parse(atob(k.split('.')[1])).role==='service_role'}catch(e){return false}};
+$('f').onsubmit=async e=>{e.preventDefault();$('res').style.display='none';const u=bare($('u').value).replace(/\/(rest\/v1\/?)?$/,''),k=bare($('k').value);
+ if(secret(k)){$('k').value='';out('That is the secret key, so I cleared it. Go back and copy the publishable key instead.','no');return}
+ if(!/^https:\/\/[a-z0-9-]+\.supabase\.(co|in)$/i.test(u)){out('The URL should look like https://abcd1234.supabase.co','no');return}
+ if(!/^(sb_publishable_|eyJ)/.test(k)){out('The key should start with sb_publishable_','no');return}
+ if(!window.supabase){out('The Supabase library could not load. Check your internet connection and reload.','no');return}
+ out('Testing…');const a=window.supabase.createClient(u,k,{auth:{persistSession:false,storageKey:'a'}}),b=window.supabase.createClient(u,k,{auth:{persistSession:false,storageKey:'b'}}),n='rubix-test-'+Math.random().toString(36).slice(2);
+ const sub=x=>new Promise((r,j)=>{const h=x.channel(n,{config:{broadcast:{self:false}}}),t=setTimeout(()=>j(new Error('No answer from Supabase. Check the URL, and that the project is not paused.')),12000);h.on('broadcast',{event:'t'},()=>h.got&&h.got());h.subscribe(s=>{if(s==='SUBSCRIBED'){clearTimeout(t);r(h)}else if(s==='CHANNEL_ERROR'){clearTimeout(t);j(new Error('Supabase refused the connection. Check the key, and that public access is on in Realtime settings.'))}})});
+ try{const [x,y]=await Promise.all([sub(a),sub(b)]);const t0=performance.now(),ms=await new Promise((r,j)=>{const t=setTimeout(()=>j(new Error('Connected, but the test message did not arrive. Try again.')),6000);y.got=()=>{clearTimeout(t);r(performance.now()-t0)};x.send({type:'broadcast',event:'t',payload:{}})});
+  out('It works! A message took '+Math.round(ms)+' ms to arrive.','ok');LAST.u=u;LAST.k=k;paint();$('res').style.display='grid'}catch(x){out(x.message,'no')}a.removeAllChannels();b.removeAllChannels()};
+const LAST={u:'',k:''},b64u=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+function paint(){$('cfg').textContent='/* RUBIX TENNIS settings. Public values only.\n   NEVER put the secret key (sb_secret_… / service_role), the VAPID private key or the Firebase service account here. */\nwindow.RUBIX_CONFIG = {\n  supabaseUrl: '+JSON.stringify(LAST.u)+',\n  supabaseKey: '+JSON.stringify(LAST.k)+',\n  vapidPublicKey: '+JSON.stringify(($('vpub').value||c.vapidPublicKey||''))+'\n};\n'}
+$('vg').onclick=async()=>{try{const kp=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);const raw=await crypto.subtle.exportKey('raw',kp.publicKey),jwk=await crypto.subtle.exportKey('jwk',kp.privateKey);$('vpub').value=b64u(raw);$('vpriv').value=jwk.d;$('vk').style.display='grid';$('vg').textContent='Make new keys';if(LAST.u)paint()}catch(e){alert('This browser could not make keys. Try Chrome.')}};
+$('vcp').onclick=async()=>{try{await navigator.clipboard.writeText($('vpriv').value);$('vcp').textContent='Copied. Paste it into Supabase secrets now'}catch(e){$('vpriv').select()}};
+$('cp').onclick=async()=>{try{await navigator.clipboard.writeText($('cfg').textContent);$('cp').textContent='Copied'}catch(e){const s=getSelection(),r=document.createRange();r.selectNodeContents($('cfg'));s.removeAllRanges();s.addRange(r);$('cp').textContent='Selected. Now copy it'}};
+}
+</script>
+</body>
+</html>

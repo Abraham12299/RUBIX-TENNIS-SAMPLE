@@ -29,7 +29,8 @@ const COL = {
   chats: 'rubix_chats', matches: 'rubix_matches', courts: 'rubix_courts',
   posts: 'rubix_posts', reports: 'rubix_reports',
   vendors: 'rubix_vendors', listings: 'rubix_listings', coaches: 'rubix_coaches', meetups: 'rubix_meetups',
-  reviews: 'rubix_reviews', communities: 'rubix_communities'
+  reviews: 'rubix_reviews', communities: 'rubix_communities',
+  announcements: 'rubix_announcements', adminlog: 'rubix_adminlog'
 };
 const col = (k) => db.collection(COL[k]);
 
@@ -127,6 +128,15 @@ const ICONS = {
   download:'<path d="M12 4v11M7 10.5 12 15.5l5-5M4.5 19.5h15"/>',
   filter:'<path d="M3.5 5.5h17l-6.5 7.5v5.5l-4 2v-7.5l-6.5-7.5Z"/>',
   upload:'<path d="M12 15.5V4.5M7 9l5-5 5 5M4.5 19.5h15"/>',
+  megaphone:'<path d="M3.5 10v4h3l7 4.5v-13L6.5 10h-3Z"/><path d="M17 9a4 4 0 0 1 0 6M19.5 6.5a7.5 7.5 0 0 1 0 11"/>',
+  inbox:'<path d="M3.5 13.5 6 5.5h12l2.5 8v5a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5v-5Z"/><path d="M3.5 13.5h5l1 2h5l1-2h5"/>',
+  drag:'<circle cx="9" cy="6" r="1.3"/><circle cx="15" cy="6" r="1.3"/><circle cx="9" cy="12" r="1.3"/><circle cx="15" cy="12" r="1.3"/><circle cx="9" cy="18" r="1.3"/><circle cx="15" cy="18" r="1.3"/>',
+  up:'<path d="M6 15l6-6 6 6"/>',
+  down:'<path d="M6 9l6 6 6-6"/>',
+  eye:'<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/>',
+  community:'<circle cx="12" cy="7.5" r="3"/><circle cx="5" cy="10" r="2.3"/><circle cx="19" cy="10" r="2.3"/><path d="M6.5 20c0-3.2 2.5-5.5 5.5-5.5s5.5 2.3 5.5 5.5M1.5 18c0-2.2 1.6-3.8 3.5-3.8M22.5 18c0-2.2-1.6-3.8-3.5-3.8"/>',
+  log:'<path d="M5 4.5h14v15H5z"/><path d="M8.5 9h7M8.5 12.5h7M8.5 16h4"/>',
+  arrowLeft:'<path d="M19 12H5M11 6l-6 6 6 6"/>',
   grid:'<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/>',
   layers:'<path d="m12 3.5 9 5-9 5-9-5 9-5Z"/><path d="m3 13.5 9 5 9-5"/>',
   store:'<path d="M4 9.5 5.5 4h13L20 9.5M4 9.5h16M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0M5.5 12v8.5h13V12M10 20.5v-5h4v5"/>',
@@ -295,6 +305,8 @@ const S = {
   myReviews: new Map(),// sourceId (match or request id) -> my review
   coaches: new Map(),  // uid -> coach application/profile
   dukeCoaches: [],     // DUKETENNIS coaches (booking contacts for the club court)
+  dukeInfo: null,      // DUKETENNIS opening hours + court rates (read-only fallback for the club court)
+  announcements: [],   // admin announcements (newest first)
   listings: [],
   osmCourts: [],       // nearby courts found on OpenStreetMap (not stored)
   myLoc: null,         // precise, never uploaded
@@ -312,6 +324,14 @@ function playerById(uid) {
   if (!uid) return null;
   if (S.me && uid === S.me.uid) return S.me;
   return S.players.get(uid) || null;
+}
+/* A ban can have an end date (banUntil). After it, the player is back automatically (the rules agree). */
+function banActive(p) { return !!(p && p.banned && (!p.banUntil || toMs(p.banUntil) > nowMs())); }
+function banEndText(p) { const ms = p && p.banUntil ? toMs(p.banUntil) : 0; return ms ? new Date(ms).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : ''; }
+/* Admin activity log (rubix_adminlog): who approved, rejected, banned or deleted what */
+function logAdmin(action, kind, id, label, detail) {
+  if (!S.me || !S.isAdmin) return;
+  col('adminlog').add({ action, kind: kind || '', targetId: id || '', label: String(label || '').slice(0, 120), detail: String(detail || '').slice(0, 300), actorId: S.me.uid, actorName: S.me.name || '', createdAt: FV.serverTimestamp() }).catch(e => console.warn('admin log', e));
 }
 function isBlocked(uid) { return !!(S.me && (S.me.blocked || []).includes(uid)) || !!(playerById(uid) && (playerById(uid).blocked || []).includes(S.me && S.me.uid)); }
 function presenceFresh(p) { return p && p.available && (nowMs() - toMs(p.updatedAt) < PRESENCE_FRESH_MS || !p.updatedAt); }
@@ -427,8 +447,23 @@ function startData() {
 
   // DUKETENNIS club location (read-only) shows as a court pin
   db.collection('settings').doc('club').get().then(s => {
-    if (s.exists && s.data().locationSet) { S.dukeClub = { id: 'duke', ...s.data(), status: 'approved', duke: true }; emit('courts'); }
+    if (!s.exists) return;
+    const d = s.data();
+    S.dukeInfo = Object.assign(S.dukeInfo || { courts: [] }, { openHour: d.openHour ?? 6, closeHour: d.closeHour ?? 20, peakFrom: d.peakFrom ?? 16, peakSurcharge: Number(d.peakSurcharge) || 0 });
+    if (d.locationSet) S.dukeClub = { id: 'duke', ...d, status: 'approved', duke: true };
+    emit('courts');
   }).catch(() => {});
+  // DUKETENNIS court rates (read-only) — shown on the club court until a coach sets RUBIX prices
+  db.collection('courts').get().then(s => {
+    S.dukeInfo = Object.assign(S.dukeInfo || {}, { courts: s.docs.map(d => d.data()).filter(c => c.status !== 'maintenance' && c.status !== 'deleted').map(c => ({ name: c.name || '', rate: Number(c.rate) || 0 })) });
+    emit('courts');
+  }).catch(() => {});
+
+  // admin announcements (newest first)
+  add(col('announcements').orderBy('createdAt', 'desc').limit(10).onSnapshot(snap => {
+    S.announcements = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    emit('announcements');
+  }, warn('announcements')));
 
   if (typeof meetupsStart === 'function') meetupsStart();
 
@@ -440,7 +475,12 @@ function stopData() { S.unsubs.forEach(u => { try { u(); } catch (e) {} }); S.un
 
 function allCourts() {
   const list = S.courts.filter(c => c.status === 'approved' || (S.isAdmin && c.status === 'pending'));
-  if (S.dukeClub) list.unshift({ id: 'duke', name: S.dukeClub.name || 'Rolider Sports Complex', address: S.dukeClub.address || 'Accra', lat: S.dukeClub.lat, lng: S.dukeClub.lng, surface: 'Hard', courtCount: null, hours: S.dukeClub.hours, status: 'approved', duke: true });
+  if (S.dukeClub) {
+    // the club court's RUBIX details (photos, hours, prices) live in rubix_courts/duke (status "club")
+    const extra = S.courts.find(c => c.id === 'duke') || {};
+    const pick = {}; ['thumb', 'photoCount', 'week', 'hours', 'prices', 'priceNote', 'surface', 'courtCount', 'lights', 'notes'].forEach(k => { if (extra[k] != null && extra[k] !== '') pick[k] = extra[k]; });
+    list.unshift({ id: 'duke', name: S.dukeClub.name || 'Rolider Sports Complex', address: S.dukeClub.address || 'Accra', lat: S.dukeClub.lat, lng: S.dukeClub.lng, surface: 'Hard', courtCount: null, hours: S.dukeClub.hours, ...pick, status: 'approved', duke: true });
+  }
   return list;
 }
 function courtById(id) {
@@ -554,7 +594,7 @@ function recomputeRatings() {
 function ratingOf(uid) { return S.ratings.rating.get(uid) || BASE_RATING; }
 function statsOf(uid) { return S.ratings.stats.get(uid) || { played: 0, wins: 0, losses: 0, streak: 0, best: 0 }; }
 function generalRanking() {
-  return Array.from(S.players.values()).filter(p => !p.banned)
+  return Array.from(S.players.values()).filter(p => !banActive(p))
     .sort((a, b) => ratingOf(b.uid) - ratingOf(a.uid) || statsOf(b.uid).wins - statsOf(a.uid).wins);
 }
 function matchScore(me, o) { // "AI" compatibility, as in the original RUBIX

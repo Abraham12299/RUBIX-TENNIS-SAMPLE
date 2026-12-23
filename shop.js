@@ -542,7 +542,7 @@ Object.assign(ACT, {
     catch (e) { toast(friendlyError(e), 'error'); }
   },
   'item-share': (el) => { const l = listingById(el.dataset.id); const url = location.origin + location.pathname + '#/item/' + el.dataset.id; if (navigator.share) navigator.share({ title: l ? l.title : 'RUBIX shop', text: l ? l.title + ' · ' + money(l.price) : '', url }).catch(() => {}); else copyText(url); },
-  'item-report': (el) => { const l = listingById(el.dataset.id); if (l) openReport(l.sellerId, 'Listing: ' + l.title + ' (' + l.id + ')'); }
+  'item-report': (el) => { const l = listingById(el.dataset.id); if (l) openReport(l.sellerId, 'Listing: ' + l.title, { kind: 'listing', id: l.id }); }
 });
 
 /* ---------- admin: vendor applications ---------- */

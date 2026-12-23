@@ -52,7 +52,7 @@ function clubCardHTML(c) {
   const me = S.me.uid, role = commRole(c, me), n = (c.memberIds || []).length, next = nextSlotText(c);
   return '<div class="ccard" data-act="nav" data-to="#/club/' + c.id + '">' + commLogoHTML(c, 'md') +
     '<div class="grow"><div class="ccard__t">' + esc(c.name) + '</div>' +
-    '<div class="muted small">' + esc([c.city, c.region].filter(Boolean).join(' · ')) + ' · ' + n + ' member' + (n === 1 ? '' : 's') + '</div>' +
+    '<div class="muted small">' + esc([c.city, c.region].filter(Boolean).join(' · ')) + ' · ' + n + ' member' + (n === 1 ? '' : 's') + (commDistance(c) != null ? ' · ' + fmtKm(commDistance(c)) : '') + '</div>' +
     '<div class="badges">' + roleBadge(role) + (role === 'member' ? '<span class="badge badge--green">Member</span>' : '') +
       (c.status === 'pending' ? '<span class="badge badge--amber">Waiting for admin approval</span>' : c.status === 'rejected' ? '<span class="badge badge--red">Not approved</span>' : c.status === 'suspended' ? '<span class="badge badge--red">Suspended</span>' : '') +
       (c.status === 'approved' && c.joinPolicy === 'open' && !role ? '<span class="badge">Open to join</span>' : '') +
@@ -67,10 +67,13 @@ function mountClubs(el) {
     const q = CLUB.listQ.toLowerCase();
     const others = approvedCommunities().filter(c => !(c.memberIds || []).includes(me))
       .filter(c => !q || [c.name, c.city, c.region, c.homeCourtName].join(' ').toLowerCase().includes(q))
-      .sort((a, b) => (b.memberIds || []).length - (a.memberIds || []).length);
+      .map(c => { c._km = commDistance(c); return c; })
+      .sort((a, b) => (a._km ?? 9999) - (b._km ?? 9999) || (b.memberIds || []).length - (a.memberIds || []).length);
+    const near = !q ? others.filter(c => c._km != null && c._km <= 30).slice(0, 6) : [];
     el.innerHTML = '<div class="page">' + pageHead('Communities', { back: !matchMedia('(min-width: 900px)').matches, right: '<button class="btn btn--dark btn--sm" data-act="club-new">' + ico('plus') + ' Start one</button>' }) +
       (mine.length ? '<div class="sec">Your communities <small>' + mine.length + '</small></div><div class="grid-cards">' + mine.map(clubCardHTML).join('') + '</div>' :
         '<div class="promo"><div class="promo__eyebrow">RUBIX COMMUNITIES</div><h2>Play with your people</h2><p>Join your club, school team or weekend group to see its members, sessions and events, and climb your community ladder. Running a group? Start one — an admin approves it and you become its Head.</p></div>') +
+      (near.length ? '<div class="sec">Communities near you <small>' + near.length + '</small></div><div class="grid-cards">' + near.map(clubCardHTML).join('') + '</div>' : '') +
       '<div class="sec">Find a community <small>' + others.length + '</small></div>' +
       '<div class="search">' + ico('search') + '<input id="clubq" placeholder="Search by name, city or court…" value="' + esc(CLUB.listQ) + '"></div>' +
       (others.length ? '<div class="grid-cards">' + others.map(clubCardHTML).join('') + '</div>' : emptyCard('users', q ? 'No community matches' : 'No other communities yet', q ? 'Try another name or city.' : 'Start the first one for your club or group.')) +
@@ -136,12 +139,13 @@ function mountClub(el, params) {
     else if (CLUB.tab === 'manage') body = clubManageHTML(c, requests);
 
     el.innerHTML = '<div class="page page--narrow">' + pageHead('', { back: true, right:
+        '<button class="icon-btn" data-act="nav" data-to="#/club/' + id + '/share" aria-label="Share QR code">' + ico('qr') + '</button>' +
         '<button class="icon-btn" data-act="club-share" data-id="' + id + '" aria-label="Share">' + ico('share') + '</button>' +
         (role && role !== 'head' ? '<button class="icon-btn" data-act="club-menu" data-id="' + id + '" aria-label="More">' + ico('dots') + '</button>' : '') }) +
       '<div class="club-hero">' + commLogoHTML(c, 'lg') +
         '<div class="grow"><h1 class="club-hero__t">' + esc(c.name) + '</h1>' +
         '<div class="club-hero__s">' + ico('pin', 'ico--xs') + ' ' + esc([c.city, c.region].filter(Boolean).join(' · ') || '—') + ' · ' + n + ' member' + (n === 1 ? '' : 's') + '</div>' +
-        (c.status === 'approved' ? '<div class="club-hero__a">' + joinBtn + '</div>' : '') + '</div></div>' +
+        (c.status === 'approved' ? '<div class="club-hero__a">' + joinBtn + (role ? '<button class="btn btn--primary" data-act="cm-chat" data-id="' + id + '">' + ico('chat') + ' Community chat</button>' : '') + '</div>' : '') + '</div></div>' +
       (c.status === 'approved' ? '<div class="seg seg--scroll">' + tabs.map(([v, l]) => '<button class="seg__b ' + (CLUB.tab === v ? 'is-on' : '') + '" data-act="club-tab" data-v="' + v + '">' + l + '</button>').join('') + '</div>' : '') +
       body + '</div>';
     const mq = $('#clubmq');
@@ -413,7 +417,7 @@ Object.assign(ACT, {
     sh.el.onclick = async (e) => {
       const b = e.target.closest('[data-a]'); if (!b) return; sh.close();
       if (!(await confirmSheet('Leave ' + c.name + '?', 'You can ask to join again later.', 'Leave', true))) return;
-      try { await clubRef(c.id).update({ memberIds: FV.arrayRemove(S.me.uid), assistants: FV.arrayRemove(S.me.uid), updatedAt: FV.serverTimestamp() }); toast('You left ' + c.name); }
+      try { await clubRef(c.id).update({ memberIds: FV.arrayRemove(S.me.uid), assistants: FV.arrayRemove(S.me.uid), updatedAt: FV.serverTimestamp() }); col('chats').doc('cm_' + c.id).update({ participants: FV.arrayRemove(S.me.uid), admins: FV.arrayRemove(S.me.uid) }).catch(() => {}); toast('You left ' + c.name); }
       catch (err) { toast(friendlyError(err), 'error'); }
     };
   },
@@ -452,6 +456,7 @@ Object.assign(ACT, {
         if (b.dataset.a === 'unasst') { await clubRef(c.id).update({ assistants: FV.arrayRemove(uid), updatedAt: FV.serverTimestamp() }); toast('Done'); }
         if (b.dataset.a === 'remove' && await confirmSheet('Remove ' + p.name + '?', 'They can ask to join again later.', 'Remove', true)) {
           await clubRef(c.id).update(isAsst ? { memberIds: FV.arrayRemove(uid), assistants: FV.arrayRemove(uid), updatedAt: FV.serverTimestamp() } : { memberIds: FV.arrayRemove(uid), updatedAt: FV.serverTimestamp() });
+          col('chats').doc('cm_' + c.id).update({ participants: FV.arrayRemove(uid), admins: FV.arrayRemove(uid) }).catch(() => {});
           toast('Removed');
         }
       } catch (err) { toast(friendlyError(err), 'error'); }
@@ -472,7 +477,9 @@ Object.assign(ACT, {
       const s = await ref.get(); const going = (s.data() && s.data().going) || [];
       const on = going.includes(S.me.uid);
       await ref.update({ going: on ? FV.arrayRemove(S.me.uid) : FV.arrayUnion(S.me.uid) });
-      toast(on ? 'You\'re no longer going' : 'See you there 🎾', on ? '' : 'ok');
+      toast(on ? 'You\'re no longer going' : 'See you there 🎾 · reminder 2 hours before', on ? '' : 'ok');
+      const ev = s.data() || {}, cm = communityById(el.dataset.id) || {};
+      if (typeof remindAt === 'function') { if (on) remindCancel('ev_' + el.dataset.ev); else remindAt('ev_' + el.dataset.ev, toMs(ev.when), (ev.title || 'Session') + ' in 2 hours', (cm.name || 'Your community') + (ev.place ? ' · ' + ev.place : '') + ' · ' + clock(ev.when), '#/club/' + el.dataset.id); }
     } catch (e) { toast(friendlyError(e), 'error'); }
   },
   'club-pin': async (el) => {
@@ -546,8 +553,33 @@ Object.assign(ACT, {
       try {
         await clubRef(c.id).update({ headId: pick, assistants: (c.assistants || []).filter(u => u !== pick), memberIds: FV.arrayUnion(pick), updatedAt: FV.serverTimestamp() });
         tellVendor(pick, 'You\'re now the Head of ' + c.name + ' on RUBIX.');
-        m.close(); toast('Head changed', 'ok');
+        m.close(); toast('Head changed', 'ok'); logAdmin('community-head', 'community', c.id, c.name, 'new head: ' + ((playerById(pick) || {}).name || ''));
       } catch (err) { toast(friendlyError(err), 'error'); }
     });
   }
 });
+
+/* ---------- v8: distance to a community (its home court) and the QR share page ---------- */
+function commDistance(c) {
+  const court = c && c.homeCourtId ? courtById(c.homeCourtId) : null;
+  return court && court.lat != null ? haversineKm(S.myLoc, court) : null;
+}
+function mountClubShare(el, params) {
+  const c = communityById(params.id);
+  if (!c) { el.innerHTML = '<div class="x8 x8-page">' + x8Head('Share community', '#/communities') + '<div class="loading"><span class="spin"></span></div></div>'; return onData(k => { if (k === 'communities' && communityById(params.id)) mountClubShare(el, params); }); }
+  const link = appLink('#/club/' + c.id), n = (c.memberIds || []).length;
+  el.innerHTML = '<div class="x8 x8-page x8-narrow">' + x8Head('Share community', '#/club/' + c.id) +
+    '<section class="x8-card x8-hero">' + commLogoHTML(c, 'lg') + '<h2 class="x8-h1">' + esc(c.name) + '</h2><p class="muted">' + esc([c.city, c.region].filter(Boolean).join(', ')) + ' · ' + n + ' member' + (n === 1 ? '' : 's') + '</p>' +
+      '<div class="x8-qr x8-qr--big" id="cs-qr">' + qrSVG(link, 220) + '</div>' +
+      '<p class="muted small">Scan with any phone camera to open the community and join.</p>' +
+      '<div class="x8-linkbox"><span class="grow">' + esc(link.replace(/^https?:\/\//, '')) + '</span><button class="x8-link" data-act="cs-copy">Copy</button></div>' +
+      '<div class="x8-btnrow"><button class="x8-btn x8-btn--lime" data-act="cs-share">' + ico('share') + ' Share</button><button class="x8-btn x8-btn--ghost" data-act="cs-dl">' + ico('download') + ' Download</button></div></section></div>';
+  const h = (e) => {
+    const b = e.target.closest('[data-act^="cs-"]'); if (!b) return; e.stopPropagation();
+    if (b.dataset.act === 'cs-copy') copyText(link).then(() => { b.textContent = 'Copied'; });
+    if (b.dataset.act === 'cs-share') shareLink('Join ' + c.name + ' on RUBIX TENNIS', link);
+    if (b.dataset.act === 'cs-dl') downloadQR($('#cs-qr', el), 'rubix-' + c.name.replace(/\W+/g, '-'));
+  };
+  el.addEventListener('click', h, true);
+  return () => el.removeEventListener('click', h, true);
+}
