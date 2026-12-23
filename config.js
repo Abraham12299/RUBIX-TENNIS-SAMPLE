@@ -8,7 +8,7 @@
    Leave the values empty and the app still works: alerts then only show while RUBIX is open,
    calls use public servers only, and RALLY runs in test mode. */
 window.RUBIX_CONFIG = {
-  supabaseUrl: "",
-  supabaseKey: "",
+  supabaseUrl: "https://xrbrinmifkzwushurusl.supabase.co",
+  supabaseKey: "sb_publishable_0-3-WXqGSaLlEry6eIo7Mg_zJpNbsu9",
   vapidPublicKey: ""
 };
