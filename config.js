@@ -10,5 +10,5 @@
 window.RUBIX_CONFIG = {
   supabaseUrl: "https://xrbrinmifkzwushurusl.supabase.co",
   supabaseKey: "sb_publishable_0-3-WXqGSaLlEry6eIo7Mg_zJpNbsu9",
-  vapidPublicKey: ""
+  vapidPublicKey: "BBO93XQ3mYRDBdd1dRnpzxwEvFPhjP-FvqtA4-hz5yUZoYDPyK5cI0F0HEtM-LWAT23d3Pu_5RH9aZv0a4t1CCg"
 };
