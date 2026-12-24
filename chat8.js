@@ -197,6 +197,9 @@ function mountChatView(el, chatId) {
     const d = draftGet('chat:' + chatId); if (d && !inp.value) inp.value = d;
     autoGrow(inp);
     inp.addEventListener('input', () => autoGrow(inp));
+    // Enter sends the message; Shift+Enter (on a computer) starts a new line
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (form.requestSubmit) form.requestSubmit(); else form.dispatchEvent(new Event('submit', { cancelable: true })); } });
+    inp.setAttribute('enterkeyhint', 'send');
     paintReply();
     form.addEventListener('submit', async (e) => {
       e.preventDefault();

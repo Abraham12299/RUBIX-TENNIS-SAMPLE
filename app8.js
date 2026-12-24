@@ -4,7 +4,7 @@
    updates without a forced refresh · admin feature switches
    (RUBIX RALLY) · small shared helpers for the v8 screens.
    ============================================================ */
-const APP_VERSION = '8.0.0';
+const APP_VERSION = '8.0.1';
 window.ACT = window.ACT || {};
 Object.assign(COL, {
   notifs: 'rubix_notifs', calls: 'rubix_calls', hitters: 'rubix_hitters',
@@ -157,7 +157,8 @@ function featuresStart() {
     if (verCmp(APP_VERSION, UPD.minVersion) < 0) { if (UPD.waiting) { if (!updateBusy()) applyUpdate(); } else if (UPD.reg) UPD.reg.update().catch(() => {}); }
     emit('features');
   }, e => console.warn('features', e)));
-  const t = setInterval(() => emit('features'), 15000); // the 5-minute window closes by itself
+  let wasOpen = null;
+  const t = setInterval(() => { const o = rallyOpenToAll(); if (wasOpen !== null && o !== wasOpen) emit('features'); wasOpen = o; }, 5000); // the window closes by itself
   S.unsubs.push(() => clearInterval(t));
 }
 function rallyOpenToAll() { return toMs(FEAT.rally.openUntil) > nowMs(); }

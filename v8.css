@@ -313,7 +313,6 @@ body.in-call { overflow: hidden; }
 .x8-notif__i--message, .x8-notif__i--group { background: var(--navy); color: var(--green); }
 .bell-btn { position: relative; }
 .bell-btn .nbadge { position: absolute; top: 2px; right: 2px; }
-.nbadge--me { position: absolute; top: -4px; right: -8px; }
 
 /* ---------- Play now ---------- */
 .pn { text-align: center; }
@@ -374,3 +373,24 @@ input.x8-switch { width: 46px !important; height: 28px !important; min-width: 46
 .upd-pill { z-index: 8000; }
 .x8-at input, .x8-at input:focus { border: 0 !important; box-shadow: none !important; background: transparent !important; outline: none; padding-left: 4px; }
 .x8-search input, .x8-search input:focus, .x8-rate input, .x8-rate input:focus { border: 0 !important; box-shadow: none !important; background: transparent !important; }
+
+/* ---------- v8.0.1: phone screen fits, New button never covers Send ---------- */
+html, body { overflow-x: clip; max-width: 100%; }
+.x8-chats, .chats__list, .chats__view, .x8-list, .chatv { min-width: 0; max-width: 100%; }
+.x8-chatrow { min-width: 0; max-width: 100%; overflow: hidden; }
+.x8-chatrow .grow, .x8-chatrow__top, .x8-chatrow__prev { min-width: 0; }
+.chatv, .chatv__msgs, .x8-compose, .x8-pinbar, .x8-chatv__head { box-sizing: border-box; max-width: 100%; }
+.msg { max-width: min(78%, 520px); overflow-wrap: anywhere; }
+@media (max-width: 899px) { .x8-chats.has-open .x8-fab-wrap { display: none; } }
+@media (min-width: 900px) {
+  .chats__list { position: relative; }
+  .x8-chats .x8-fab-wrap { position: absolute; right: 16px; bottom: 16px; }
+}
+/* community photo + flyers */
+.club-logo-edit { position: relative; border: 0; padding: 0; background: none; cursor: pointer; flex: none; }
+.club-logo-edit > span { position: absolute; right: -4px; bottom: -4px; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--green); color: #0B3D2E; box-shadow: 0 2px 6px rgba(0,0,0,.25); }
+.post__flyer { display: block; width: 100%; max-height: 520px; object-fit: contain; background: #000; border-radius: 12px; margin-top: 8px; cursor: zoom-in; }
+.flyer-prev { position: relative; margin: 8px 0; }
+.flyer-prev img { width: 100%; max-height: 260px; object-fit: contain; background: #000; border-radius: 12px; display: block; }
+.flyer-prev .icon-btn { position: absolute; top: 6px; right: 6px; background: rgba(255,255,255,.9); }
+.board-form .row-flex { flex-wrap: wrap; gap: 8px; }

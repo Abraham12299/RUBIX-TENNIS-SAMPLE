@@ -142,7 +142,7 @@ function mountClub(el, params) {
         '<button class="icon-btn" data-act="nav" data-to="#/club/' + id + '/share" aria-label="Share QR code">' + ico('qr') + '</button>' +
         '<button class="icon-btn" data-act="club-share" data-id="' + id + '" aria-label="Share">' + ico('share') + '</button>' +
         (role && role !== 'head' ? '<button class="icon-btn" data-act="club-menu" data-id="' + id + '" aria-label="More">' + ico('dots') + '</button>' : '') }) +
-      '<div class="club-hero">' + commLogoHTML(c, 'lg') +
+      '<div class="club-hero">' + (c.headId === me || S.isAdmin ? '<button class="club-logo-edit" data-act="club-logo" data-id="' + id + '" aria-label="Change community photo">' + commLogoHTML(c, 'lg') + '<span>' + ico('camera', 'ico--xs') + '</span></button>' : commLogoHTML(c, 'lg')) +
         '<div class="grow"><h1 class="club-hero__t">' + esc(c.name) + '</h1>' +
         '<div class="club-hero__s">' + ico('pin', 'ico--xs') + ' ' + esc([c.city, c.region].filter(Boolean).join(' · ') || '—') + ' · ' + n + ' member' + (n === 1 ? '' : 's') + '</div>' +
         (c.status === 'approved' ? '<div class="club-hero__a">' + joinBtn + (role ? '<button class="btn btn--primary" data-act="cm-chat" data-id="' + id + '">' + ico('chat') + ' Community chat</button>' : '') + '</div>' : '') + '</div></div>' +
@@ -151,13 +151,18 @@ function mountClub(el, params) {
     const mq = $('#clubmq');
     if (mq) mq.oninput = debounce(() => { CLUB.q = mq.value; const pos = mq.selectionStart; draw(); const x = $('#clubmq'); x.focus(); x.setSelectionRange(pos, pos); }, 200);
     const pf = $('#clubPostForm');
+    const paintPostImg = () => { const b = $('#clubPostImg'); if (b) b.innerHTML = CLUB.postImg ? '<div class="flyer-prev"><img src="' + CLUB.postImg + '" alt=""><button type="button" class="icon-btn icon-btn--flat" id="clubPostImgX" aria-label="Remove photo">' + ico('close') + '</button></div>' : ''; const x = $('#clubPostImgX'); if (x) x.onclick = () => { CLUB.postImg = ''; paintPostImg(); }; };
+    paintPostImg();
+    const pp = $('#clubPostPic');
+    if (pp) pp.onclick = async () => { const f = await pickImage(); if (!f) return; try { CLUB.postImg = await compressImage(f, 1280, 0.72); paintPostImg(); } catch (err) { toast(err.message, 'error'); } };
     if (pf) pf.onsubmit = async (e) => {
       e.preventDefault();
-      const inp = $('#clubPostText'), text = inp.value.trim(); if (!text) return;
+      const inp = $('#clubPostText'), text = inp.value.trim(), image = CLUB.postImg || '';
+      if (!text && !image) return;
       const pin = $('#clubPostPin'); const pinned = !!(pin && pin.checked);
-      inp.value = '';
-      try { await col('communities').doc(id).collection('posts').add({ authorId: me, text, pinned, createdAt: FV.serverTimestamp(), expireAt: expireAt() }); }
-      catch (err) { inp.value = text; toast(friendlyError(err), 'error'); }
+      inp.value = ''; CLUB.postImg = ''; paintPostImg();
+      try { await col('communities').doc(id).collection('posts').add({ authorId: me, text, image, pinned, createdAt: FV.serverTimestamp(), expireAt: expireAt() }); }
+      catch (err) { inp.value = text; CLUB.postImg = image; paintPostImg(); toast(friendlyError(err), 'error'); }
     };
   };
   CLUB.redraw = () => { loadMyReq(); draw(); };
@@ -235,6 +240,7 @@ function eventCardHTML(c, e) {
     '<div class="grow"><div class="event__t">' + esc(e.title) + '</div>' +
     '<div class="muted small">' + ico('clock', 'ico--xs') + ' ' + clock(e.when) + (e.endsAt ? ' – ' + clock(e.endsAt) : '') + (e.place ? ' · ' + ico('pin', 'ico--xs') + ' ' + esc(e.place) : '') + (e.cap ? ' · ' + going.length + '/' + e.cap + ' spots' : '') + '</div>' +
     (e.note ? '<p class="small mt-s">' + esc(e.note) + '</p>' : '') +
+    (e.flyer ? '<img class="post__flyer" src="' + esc(e.flyer) + '" alt="Event flyer" data-act="lightbox" data-src="' + esc(e.flyer) + '">' : '') +
     '<div class="event__going">' + going.slice(0, 8).map(u => avatarHTML(playerById(u) || { uid: u, name: '?' }, 'xs')).join('') + '<span class="muted small">' + (going.length ? going.length + ' going' : 'No one yet') + '</span></div>' +
     '<div class="btn-row mt-s">' +
       (member && !past ? '<button class="btn btn--sm ' + (isGoing ? 'btn--ghost' : 'btn--primary') + '" data-act="club-rsvp" data-id="' + c.id + '" data-ev="' + e.id + '"' + (!isGoing && e.cap && going.length >= e.cap ? ' disabled' : '') + '>' + (isGoing ? ico('check') + ' Going · cancel' : e.cap && going.length >= e.cap ? 'Full' : 'I\'m going') + '</button>' : '') +
@@ -254,13 +260,15 @@ function clubBoardHTML(c, posts) {
   const staff = isCommStaff(c) || S.isAdmin, me = S.me.uid;
   const list = posts.slice().sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || toMs(b.createdAt) - toMs(a.createdAt));
   return '<p class="muted small" style="margin:0 0 10px">Only members see the board. Posts disappear after ' + RETAIN_DAYS + ' days.</p>' +
-    ((c.memberIds || []).includes(me) ? '<form class="board-form" id="clubPostForm"><textarea class="input" id="clubPostText" rows="2" maxlength="600" placeholder="Share news, find a partner for Saturday…"></textarea>' +
-      '<div class="row-flex mt-s">' + (staff ? '<label class="row-flex small"><input type="checkbox" id="clubPostPin"> Pin as announcement</label>' : '') + '<div class="grow"></div><button class="btn btn--dark btn--sm" type="submit">' + ico('send') + ' Post</button></div></form>' : '') +
+    ((c.memberIds || []).includes(me) ? '<form class="board-form" id="clubPostForm"><textarea class="input" id="clubPostText" rows="2" maxlength="600" placeholder="Share news, a flyer, find a partner for Saturday…"></textarea>' +
+      '<div id="clubPostImg"></div>' +
+      '<div class="row-flex mt-s"><button type="button" class="btn btn--ghost btn--sm" id="clubPostPic">' + ico('image') + ' Photo / flyer</button>' + (staff ? '<label class="row-flex small"><input type="checkbox" id="clubPostPin"> Pin as announcement</label>' : '') + '<div class="grow"></div><button class="btn btn--dark btn--sm" type="submit">' + ico('send') + ' Post</button></div></form>' : '') +
     (list.length ? list.map(p => {
       const a = playerById(p.authorId) || { uid: p.authorId, name: 'Member' };
       return '<div class="post ' + (p.pinned ? 'is-pinned' : '') + '"><div class="post__head" data-act="nav" data-to="#/player/' + a.uid + '">' + avatarHTML(a, 'sm') +
         '<div class="grow"><div class="post__name">' + esc(a.name) + roleBadge(commRole(c, a.uid)) + (p.pinned ? '<span class="badge badge--amber">Pinned</span>' : '') + '</div><div class="post__time">' + timeAgo(p.createdAt) + '</div></div></div>' +
-        '<div class="post__text">' + esc(p.text) + '</div>' +
+        (p.text ? '<div class="post__text">' + esc(p.text) + '</div>' : '') +
+        (p.image ? '<img class="post__flyer" src="' + esc(p.image) + '" alt="" data-act="lightbox" data-src="' + esc(p.image) + '">' : '') +
         (staff || p.authorId === me ? '<div class="post__foot">' + (staff ? '<button class="post__a" data-act="club-pin" data-id="' + c.id + '" data-post="' + p.id + '" data-v="' + (p.pinned ? '0' : '1') + '">' + (p.pinned ? 'Unpin' : 'Pin') + '</button>' : '') +
           '<button class="post__a" data-act="club-post-del" data-id="' + c.id + '" data-post="' + p.id + '">' + ico('trash') + ' Delete</button></div>' : '') + '</div>';
     }).join('') : emptyCard('feed', 'Nothing on the board yet', 'Start the conversation.'));
@@ -342,7 +350,12 @@ function openEventForm(c, ev) {
     '<div class="form-row"><div><label class="label">Starts</label><input class="input" id="ev-s" type="time" value="' + hm(start) + '"></div><div><label class="label">Ends</label><input class="input" id="ev-e" type="time" value="' + hm(end) + '"></div></div>' +
     '<label class="label">Where</label><input class="input" id="ev-p" maxlength="80" value="' + esc(ev.place || c.homeCourtName || '') + '" placeholder="Court or place">' +
     '<label class="label">Details (optional)</label><textarea class="input" id="ev-n" rows="2" maxlength="400" placeholder="Format, fees, what to bring…">' + esc(ev.note || '') + '</textarea>' +
+    '<label class="label">Flyer (optional)</label><div id="ev-fly"></div><button type="button" class="btn btn--ghost btn--sm" id="ev-flybtn">' + ico('image') + ' Add a flyer</button>' +
     '<button class="btn btn--dark btn--block btn--lg mt" id="ev-go">' + (ev.id ? 'Save' : 'Create event') + '</button>');
+  let flyer = ev.flyer || '';
+  const paintFly = () => { $('#ev-fly', m.el).innerHTML = flyer ? '<div class="flyer-prev"><img src="' + flyer + '" alt=""><button type="button" class="icon-btn icon-btn--flat" id="ev-flyx" aria-label="Remove flyer">' + ico('close') + '</button></div>' : ''; $('#ev-flybtn', m.el).innerHTML = ico('image') + (flyer ? ' Change flyer' : ' Add a flyer'); const x = $('#ev-flyx', m.el); if (x) x.onclick = () => { flyer = ''; paintFly(); }; };
+  paintFly();
+  $('#ev-flybtn', m.el).onclick = async () => { const f = await pickImage(); if (!f) return; try { flyer = await compressImage(f, 1280, 0.72); paintFly(); } catch (err) { toast(err.message, 'error'); } };
   $('#ev-go', m.el).onclick = (e) => busy(e.currentTarget, async () => {
     const title = $('#ev-t', m.el).value.trim(), date = $('#ev-d', m.el).value, s = $('#ev-s', m.el).value, en = $('#ev-e', m.el).value;
     if (title.length < 3) return toast('Add a title.', 'error');
@@ -350,7 +363,7 @@ function openEventForm(c, ev) {
     const when = new Date(date + 'T' + s).getTime();
     let endsAt = en ? new Date(date + 'T' + en).getTime() : when + 2 * 3600000;
     if (endsAt <= when) endsAt += 86400000;
-    const d = { title, when, endsAt, place: $('#ev-p', m.el).value.trim(), note: $('#ev-n', m.el).value.trim(), cap: parseInt($('#ev-cap', m.el).value, 10) || 0,
+    const d = { title, when, endsAt, place: $('#ev-p', m.el).value.trim(), note: $('#ev-n', m.el).value.trim(), cap: parseInt($('#ev-cap', m.el).value, 10) || 0, flyer,
       expireAt: firebase.firestore.Timestamp.fromMillis(endsAt + 30 * 86400000), updatedAt: FV.serverTimestamp() };
     try {
       const ref = col('communities').doc(c.id).collection('events');
@@ -386,6 +399,12 @@ Object.assign(ACT, {
   'club-edit': (el) => { const c = communityById(el.dataset.id); if (c) openClubForm(c); },
   'club-tab': (el) => { CLUB.tab = el.dataset.v; renderRoute(); },
   'club-ladder': (el) => { RK.list = 'club'; RK.club = el.dataset.id; navigate('#/rankings'); },
+  'club-logo': async (el) => {
+    const c = communityById(el.dataset.id); if (!c) return;
+    const f = await pickImage(); if (!f) return;
+    try { const logo = await compressImage(f, 320, 0.82, true); await clubRef(c.id).update({ logo, updatedAt: FV.serverTimestamp() }); toast('Community photo updated', 'ok'); }
+    catch (err) { toast(friendlyError(err), 'error'); }
+  },
   'club-share': (el) => {
     const c = communityById(el.dataset.id); const url = location.origin + location.pathname + '#/club/' + el.dataset.id;
     if (navigator.share) navigator.share({ title: c ? c.name + ' on RUBIX TENNIS' : 'RUBIX community', url }).catch(() => {}); else copyText(url);

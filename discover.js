@@ -298,7 +298,9 @@ function mountDiscover(el) {
   if (!S.myLoc && !S.locDenied) getLocation(false).then(loc => { if (loc && DISC.map) DISC.map.setView([loc.lat, loc.lng], 14); });
 
   const off = onData(kind => {
-    if (['players', 'presence', 'myLoc', 'courts', 'tick', 'matches', 'vendors', 'listings', 'coaches', 'communities', 'hitters', 'features', 'notifs'].includes(kind)) { refreshMarkers(); renderPanel(); renderAvailPill(); }
+    if (['players', 'presence', 'myLoc', 'courts', 'tick', 'matches', 'vendors', 'listings', 'coaches', 'communities', 'hitters'].includes(kind)) { refreshMarkers(); renderPanel(); renderAvailPill(); }
+    if (kind === 'features') renderPanel();
+    if (kind === 'notifs') { const n = typeof unreadNotifs === 'function' ? unreadNotifs() : 0; $$('#panelBody .bell-btn').forEach(b => { const x = b.querySelector('.nbadge'); if (x) x.remove(); if (n) b.insertAdjacentHTML('beforeend', '<span class="nbadge">' + Math.min(9, n) + '</span>'); }); }
     if (kind === 'myRequests' || kind === 'requests' || kind.startsWith('accepted:')) { renderPanel(); refreshRadar(); }
   });
   return () => { off(); if (DISC.map) { DISC.map.remove(); DISC.map = null; } DISC.markers.clear(); DISC.meMarker = null; DISC.radar = null; };
