@@ -56,7 +56,7 @@ async function writePresence(force) {
   try {
     await col('presence').doc(S.me.uid).set({
       available: true, lat: blurCoord(S.myLoc.lat), lng: blurCoord(S.myLoc.lng),
-      name: S.me.name, level: S.me.level, updatedAt: FV.serverTimestamp()
+      name: S.me.name, level: S.me.level, sport: (typeof curSport === 'function' ? curSport() : 'tennis'), updatedAt: FV.serverTimestamp()
     }, { merge: true });
   } catch (e) { console.warn('presence', e); }
 }
@@ -149,7 +149,7 @@ function openRequestForm(opts) {
   const m = openSheet(
     '<h3 class="sheet-title">' + (target ? 'Invite ' + esc(firstName(target)) + ' to play' : 'Find a hitting partner') + '</h3>' +
     '<p class="sheet-sub">' + (target ? esc(firstName(target)) + ' gets your invite instantly and can accept or decline.' : 'Available players near you get your request. First to accept is matched with you.') + '</p>' +
-    (target ? '<div class="row-flex mt">' + avatarHTML(target, 'sm') + '<div class="grow"><b>' + esc(target.name) + '</b><div class="muted small">NTRP ' + esc(target.level) + ' · ' + esc(target.city || '') + '</div></div></div>' : '') +
+    (target ? '<div class="row-flex mt">' + avatarHTML(target, 'sm') + '<div class="grow"><b>' + esc(target.name) + '</b><div class="muted small">' + lvlTag() + ' ' + esc(target.level) + ' · ' + esc(target.city || '') + '</div></div></div>' : '') +
     '<label class="label">Game</label><div class="chips-wrap" data-group="type">' + chip('type', 'Singles', 'Singles') + chip('type', 'Doubles', 'Doubles') + chip('type', 'Rally', 'Just a hit') + '</div>' +
     '<label class="label">When</label><div class="chips-wrap" data-group="when">' + Object.keys(WHEN_LABEL).map(k => chip('when', k, WHEN_LABEL[k])).join('') + '</div>' +
     (target ? '' : '<label class="label">Level</label><div class="chips-wrap" data-group="level">' + chip('level', 'near', 'Around my level (' + esc(S.me.level) + ' ± 0.5)') + chip('level', 'any', 'Any level') + '</div>') +
@@ -170,7 +170,7 @@ function openRequestForm(opts) {
     const anchor = court && court.lat != null ? court : S.myLoc;
     try {
       const ref = await col('requests').add({
-        fromId: S.me.uid, fromName: S.me.name, toId: target ? target.uid : null,
+        sport: (typeof curSport === 'function' ? curSport() : 'tennis'), fromId: S.me.uid, fromName: S.me.name, toId: target ? target.uid : null,
         type: st.type, when: st.when,
         levelMin: target || st.level === 'any' ? null : lvl - 0.5, levelMax: target || st.level === 'any' ? null : lvl + 0.5,
         courtId: court ? court.id : null, courtName: court ? court.name : null,
@@ -277,7 +277,7 @@ function mountDiscover(el) {
     '<div class="discover sheet-' + DISC.sheet + '">' +
       '<div id="map" class="map" role="application" aria-label="Map of nearby players and courts"></div>' +
       '<div class="map-top">' +
-        '<div class="brand"><img class="brand__logo" src="logo-sm.png" alt="">RUBIX</div>' +
+        (typeof sportBrandHTML === 'function' ? sportBrandHTML() : '<div class="brand"><img class="brand__logo" src="logo-sm.png" alt="">RUBIX</div>') +
         '<div class="grow"></div>' +
         '<button class="avail-pill" id="availPill" data-act="toggle-available"></button>' +
         '<button class="icon-btn map-top__me" data-act="nav" data-to="#/me">' + avatarHTML(S.me, 'xs') + '</button>' +
@@ -342,7 +342,7 @@ function seedOsmCourts() {
   if (OSM.seeded || typeof GH_COURTS === 'undefined') return;
   OSM.seeded = true;
   const els = GH_COURTS.map(r => ({ type: r[0][0] === 'n' ? 'node' : r[0][0] === 'r' ? 'relation' : 'way', id: r[0].slice(1), lat: r[1], lon: r[2], tags: { name: r[3], surface: r[4], access: r[5] } }));
-  mergeOsm(clusterOsm(els));
+  mergeOsm(clusterOsm(els, 'tennis'));
 }
 async function overpassFetch(q) {
   for (const url of OVERPASS) {
@@ -362,23 +362,26 @@ async function loadOsmCourts(center) {
   seedOsmCourts();
   if (!center || OSM.loading) return;
   if (OSM.lastCenter && haversineKm(OSM.lastCenter, center) < 6) return;
-  const key = 'rubix-osm2-' + center.lat.toFixed(1) + ',' + center.lng.toFixed(1);
+  const sport = typeof curSport === 'function' ? curSport() : 'tennis', tag = (typeof SPORTS !== 'undefined' ? SPORTS[sport].osm : 'tennis');
+  const key = 'rubix-osm2-' + (sport === 'tennis' ? '' : sport + '-') + center.lat.toFixed(1) + ',' + center.lng.toFixed(1);
   try {
     const cached = JSON.parse(localStorage.getItem(key) || 'null');
     if (cached && nowMs() - cached.t < 7 * 86400000) { OSM.lastCenter = center; mergeOsm(cached.c); return; }
   } catch (e) {}
   OSM.loading = true;
-  const q = '[out:json][timeout:25];(node["sport"="tennis"](around:15000,' + center.lat + ',' + center.lng + ');way["sport"="tennis"](around:15000,' + center.lat + ',' + center.lng + '););out center tags 400;';
+  const q = '[out:json][timeout:25];(node["sport"~"' + tag + '"](around:15000,' + center.lat + ',' + center.lng + ');way["sport"~"' + tag + '"](around:15000,' + center.lat + ',' + center.lng + '););out center tags 400;';
   const els = await overpassFetch(q);
   if (els) {
-    const courts = clusterOsm(els);
+    const courts = clusterOsm(els, sport);
     OSM.lastCenter = center;                                      // only mark done on success, so it retries later
     try { localStorage.setItem(key, JSON.stringify({ t: nowMs(), c: courts })); } catch (e) {}
     mergeOsm(courts);
   }
   OSM.loading = false;
 }
-function clusterOsm(elements) {
+function clusterOsm(elements, sport) {
+  sport = sport || 'tennis';
+  const word = typeof SPORTS !== 'undefined' ? SPORTS[sport].court : 'Tennis court';
   // OSM often maps each court separately: group pitches within ~120 m into one venue.
   const pts = elements.map(e => ({ lat: e.lat != null ? e.lat : e.center && e.center.lat, lng: e.lon != null ? e.lon : e.center && e.center.lon, tags: e.tags || {}, id: e.type[0] + e.id }))
     .filter(p => p.lat != null);
@@ -390,19 +393,23 @@ function clusterOsm(elements) {
   });
   return groups.map(g => ({
     id: g.id, lat: g.lat, lng: g.lng, osm: true, status: 'osm',
-    name: g.name || 'Tennis court' + (g.n > 1 ? 's' : ''), courtCount: g.n,
+    name: g.name || word + (g.n > 1 ? 's' : ''), courtCount: g.n, sports: [sport],
     surface: g.surface ? g.surface[0].toUpperCase() + g.surface.slice(1).replace(/_/g, ' ') : '',
     address: g.access === 'private' ? 'Private access (OpenStreetMap)' : 'From OpenStreetMap'
   }));
 }
 function mergeOsm(list) {
-  const seen = new Set(S.osmCourts.map(c => c.id));
+  // OpenStreetMap courts are kept per sport (tennis, padel, pickleball)
+  const by = S.osmBySport || (S.osmBySport = {});
   const known = allCourts();
   list.forEach(c => {
-    if (seen.has(c.id)) return;
+    const sp = (c.sports || ['tennis'])[0];
+    const arr = by[sp] || (by[sp] = []);
+    if (arr.some(x => x.id === c.id)) return;
     if (known.some(k => k.lat != null && haversineKm(k, c) < 0.15)) return; // already a RUBIX court
-    S.osmCourts.push(c);
+    arr.push(c);
   });
+  if (typeof scopeData === 'function') scopeData(['osm']); else S.osmCourts = by.tennis || [];
   emit('courts');
 }
 
@@ -624,7 +631,7 @@ function selectedCard() {
       '<div class="sel__hero">' + avatarHTML(p, 'xl') +
         '<div class="grow"><div class="sel__name">' + esc(p.name) + '</div>' +
         '<div class="muted small">' + (isAvailable(p.uid) ? '<span class="dot dot--on"></span>Available now' : 'Offline') + (d != null ? ' · ' + fmtKm(d) : '') + ' · ' + esc(p.city || '') + '</div>' +
-        '<div class="badges"><span class="badge badge--green">NTRP ' + esc(p.level) + '</span><span class="badge">' + matchScore(S.me, p) + '% match</span>' + (p.isNational ? '<span class="badge badge--dark">National</span>' : '') + '</div></div></div>' +
+        '<div class="badges"><span class="badge badge--green">' + lvlTag() + ' ' + esc(p.level) + '</span><span class="badge">' + matchScore(S.me, p) + '% match</span>' + (p.isNational ? '<span class="badge badge--dark">National</span>' : '') + '</div></div></div>' +
       '<div class="mini-stats"><div><b>' + ratingOf(p.uid) + '</b><span>Rating</span></div><div><b>' + st.wins + '-' + st.losses + '</b><span>W-L</span></div><div><b>' + esc(p.surface) + '</b><span>Surface</span></div><div><b>' + esc(p.hand[0]) + 'H</b><span>Hand</span></div></div>' +
       (p.bio ? '<p class="bio">' + esc(p.bio) + '</p>' : '') +
       '<button class="btn btn--dark btn--block btn--lg" data-act="invite" data-id="' + p.uid + '">' + ico('send') + ' Invite to play</button>' +
@@ -677,7 +684,7 @@ function searchingCard(r) {
     '<div class="flow__s">' + (target ? 'Your invite was delivered. We\'ll let you know the moment they respond.' :
       n ? 'Your request is live for <b>' + n + '</b> available player' + (n > 1 ? 's' : '') + ' nearby.' : 'No one is available nearby yet — your request stays open and reaches players as they come online.') + '</div>' +
     '<div class="flow__chips"><span class="badge">' + esc(r.type) + '</span><span class="badge">' + esc(WHEN_LABEL[r.when] || '') + '</span>' +
-      (r.levelMin != null ? '<span class="badge">NTRP ' + r.levelMin.toFixed(1) + '–' + r.levelMax.toFixed(1) + '</span>' : '') +
+      (r.levelMin != null ? '<span class="badge">' + lvlTag() + ' ' + r.levelMin.toFixed(1) + '–' + r.levelMax.toFixed(1) + '</span>' : '') +
       (r.courtName ? '<span class="badge">' + esc(r.courtName) + '</span>' : '') + '<span class="badge badge--soft">' + (minsLeft > 90 ? 'Open' : minsLeft + ' min left') + '</span></div>' +
     '<button class="btn btn--ghost btn--block btn--lg" data-act="req-cancel" data-id="' + r.id + '">Cancel request</button>' +
   '</div>';
@@ -690,7 +697,7 @@ function matchedCard(r) {
     '<div class="flow__ok">' + ico('check') + '</div>' +
     '<div class="flow__t">You\'re matched!</div>' +
     '<div class="flow__s">' + esc(p.name) + ' accepted your ' + esc((r.type || '').toLowerCase()) + ' request.</div>' +
-    '<div class="matched-card">' + avatarHTML(p, 'lg') + '<div class="grow"><b>' + esc(p.name) + '</b><div class="muted small">NTRP ' + esc(p.level || '—') + (d != null ? ' · ' + fmtKm(d) : '') + (r.courtName ? ' · ' + esc(r.courtName) : '') + '</div></div></div>' +
+    '<div class="matched-card">' + avatarHTML(p, 'lg') + '<div class="grow"><b>' + esc(p.name) + '</b><div class="muted small">' + lvlTag() + ' ' + esc(p.level || '—') + (d != null ? ' · ' + fmtKm(d) : '') + (r.courtName ? ' · ' + esc(r.courtName) : '') + '</div></div></div>' +
     '<button class="btn btn--dark btn--block btn--lg" data-act="message" data-id="' + p.uid + '">' + ico('chat') + ' Message ' + esc(firstName(p)) + '</button>' +
     '<button class="btn btn--primary btn--block btn--lg mt-s" data-act="meet-open" data-req="' + r.id + '" data-with="' + p.uid + '" data-court="' + esc(r.courtId || '') + '" data-courtname="' + esc(r.courtName || '') + '">' + ico('nav') + ' Live route to ' + esc(firstName(p)) + '</button>' +
     '<div class="btn-row mt-s"><button class="btn btn--ghost" data-act="start-match" data-opp="' + p.uid + '" data-court="' + (r.courtId || '') + '">' + ico('live') + ' Score live</button>' +
@@ -756,7 +763,18 @@ function setSheet(state) {
   if (d) { d.classList.remove('sheet-peek', 'sheet-half', 'sheet-full'); d.classList.add('sheet-' + state); }
   const hint = $('#panelHint'); if (hint) hint.textContent = state === 'peek' ? 'Tap to open' : 'Tap to close';
   const panel = $('#panel'); if (panel) panel.style.height = '';
+  const body = $('#panelBody'); if (body && state === 'peek') body.scrollTop = 0; // tucked down always shows the top
   setTimeout(() => DISC.map && DISC.map.invalidateSize(), 320);
+}
+/* Panel heights in pixels, worked out once from the screen. Android's address bar showing and hiding
+   changes the screen height all the time; reacting to that made the panel jump and flicker. */
+function sizeSheet() {
+  const d = $('.discover'); if (!d) return;
+  const h = window.innerHeight, land = window.innerWidth > h;
+  if (DISC.baseH && Math.abs(h - DISC.baseH) < 140 && DISC.land === land) return; // just the address bar: ignore
+  DISC.baseH = h; DISC.land = land;
+  d.style.setProperty('--sh-half', Math.round(h * (land ? 0.62 : 0.52)) + 'px');
+  d.style.setProperty('--sh-full', Math.round(h - 70) + 'px');
 }
 function initSheetDrag() {
   const grab = $('#panelGrab'), panel = $('#panel');
@@ -780,6 +798,20 @@ function initSheetDrag() {
     if (moved < 6) { setSheet(DISC.sheet === 'peek' ? 'half' : 'peek'); return; } // tap: up when down, down when up
     setSheet(h < vh * 0.33 ? 'peek' : h < vh * 0.7 ? 'half' : 'full');
   };
+  sizeSheet();
+  if (!DISC.sizeHooked) { DISC.sizeHooked = true; window.addEventListener('resize', () => sizeSheet()); window.addEventListener('orientationchange', () => { DISC.baseH = 0; setTimeout(sizeSheet, 300); }); }
+  // swipe the panel's content too: down at the top tucks it away, up when tucked opens it
+  const body = $('#panelBody');
+  if (body) {
+    let y0 = null, top0 = 0;
+    body.addEventListener('touchstart', (e) => { if (e.touches.length !== 1) { y0 = null; return; } y0 = e.touches[0].clientY; top0 = body.scrollTop; }, { passive: true });
+    body.addEventListener('touchend', (e) => {
+      if (y0 == null || matchMedia('(min-width: 900px)').matches) return;
+      const dy = (e.changedTouches[0] || {}).clientY - y0; y0 = null;
+      if (dy > 60 && top0 <= 0 && body.scrollTop <= 0) setSheet(DISC.sheet === 'full' ? 'half' : 'peek');
+      else if (dy < -50 && DISC.sheet === 'peek') setSheet('half');
+    }, { passive: true });
+  }
   grab.addEventListener('pointerdown', down);
   grab.addEventListener('pointermove', move);
   grab.addEventListener('pointerup', up);
@@ -804,7 +836,7 @@ Object.assign(window.ACT = window.ACT || {}, {
     const r = S.myRequests.find(x => x.id === el.dataset.id);
     dismissMatch(el.dataset.id);
     const other = r && (r.acceptedBy || r.toId);
-    const scored = other && S.matches.some(m => [m.p1, m.p2].includes(other) && [m.p1, m.p2].includes(S.me.uid) && toMs(m.createdAt) >= toMs(r.acceptedAt) - 3600000);
+    const scored = other && S.matches.some(m => inMatch(m, other) && inMatch(m, S.me.uid) && toMs(m.createdAt) >= toMs(r.acceptedAt) - 3600000);
     if (other && !scored && !S.myReviews.get(r.id)) openReview({ kind: 'meet', id: r.id, other });
   }
 });

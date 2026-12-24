@@ -103,12 +103,12 @@ function msgHTML(m, c, prevSender) {
   const sender = playerById(m.senderId) || { uid: m.senderId, name: 'Member' };
   if (m.deletedAt) return '<div class="msg ' + (mine ? 'msg--me' : 'msg--them') + ' msg--deleted" data-mid="' + m.id + '">' + ico('block', 'ico--xs') + ' This message was deleted<span class="msg__t">' + clock(m.createdAt) + '</span></div>';
   const showName = grp && !mine && prevSender !== m.senderId;
-  return '<div class="msg ' + (mine ? 'msg--me' : 'msg--them') + (m.type === 'photo' ? ' msg--photo' : '') + '" data-mid="' + m.id + '" data-act="msg-menu" data-id="' + m.id + '">' +
+  return '<div class="msg ' + (mine ? 'msg--me' : 'msg--them') + (m.type === 'photo' && !m.once ? ' msg--photo' : '') + '" data-mid="' + m.id + '" data-act="msg-menu" data-id="' + m.id + '">' +
     (showName ? '<b class="msg__who" style="color:hsl(' + hashHue(m.senderId) + ' 55% 42%)">' + esc(uname(sender)) + '</b>' : '') +
     (m.replyTo ? '<span class="msg__reply" data-act="msg-jump" data-id="' + esc(m.replyTo.id) + '"><b>' + esc(m.replyTo.who || '') + '</b>' + esc(m.replyTo.text || '📷 Photo') + '</span>' : '') +
-    (m.type === 'photo' ? '<img class="msg__img" src="' + esc(m.photo) + '" alt="Photo" loading="lazy" data-act="photo-view" data-id="' + m.id + '">' : '') +
-    (m.text ? '<span class="msg__text">' + renderMsgText(m, c) + '</span>' : '') +
-    '<span class="msg__t">' + (m.createdAt ? clock(m.createdAt) : 'sending…') + '</span></div>';
+    (m.type === 'photo' && m.once ? onceBubbleHTML(m, c, mine) : m.type === 'photo' ? '<img class="msg__img" src="' + esc(m.photo) + '" alt="Photo" loading="lazy" data-act="photo-view" data-id="' + m.id + '">' : '') +
+    (m.text && !m.once ? '<span class="msg__text">' + renderMsgText(m, c) + '</span>' : '') +
+    '<span class="msg__t">' + (m.editedAt ? '<i class="msg__edited">edited</i>' : '') + (m.createdAt ? clock(m.createdAt) : 'sending…') + '</span></div>';
 }
 function mountChatView(el, chatId) {
   const isDM = chatId.startsWith('dm_');
@@ -129,7 +129,7 @@ function mountChatView(el, chatId) {
       const talked = !!(c && c.lastMessage);
       return '<button class="x8-iconbtn chatv__back" data-act="nav" data-to="#/chats" aria-label="Back">' + ico('arrowLeft') + '</button>' +
         '<button class="x8-chathead" data-act="nav" data-to="#/player/' + otherId + '">' + avatarHTML(o, 'sm') + '<span class="grow">' + nameHTML(o) +
-        '<small class="x8-sub">' + (isAvailable(otherId) ? '<span class="dot dot--on"></span>Available now' : 'NTRP ' + esc(o.level || '—')) + '</small></span></button>' +
+        '<small class="x8-sub">' + (isAvailable(otherId) ? '<span class="dot dot--on"></span>Available now' : lvlTag() + ' ' + esc(o.level || '—')) + '</small></span></button>' +
         (typeof activeMeetWith === 'function' && activeMeetWith(otherId) ? '<button class="x8-iconbtn" data-act="nav" data-to="#/meet/' + activeMeetWith(otherId).id + '" title="Live route" aria-label="Live route">' + ico('nav') + '</button>' : '') +
         (talked && !isBlocked(otherId) ? '<button class="x8-iconbtn" data-act="call-start" data-id="' + otherId + '" data-kind="voice" aria-label="Voice call">' + ico('phone') + '</button><button class="x8-iconbtn" data-act="call-start" data-id="' + otherId + '" data-kind="video" aria-label="Video call">' + ico('video') + '</button>' : '') +
         '<button class="x8-iconbtn" data-act="chat-more" data-id="' + chatId + '" aria-label="More">' + ico('dots') + '</button>';
@@ -230,11 +230,12 @@ async function postToChat(chatId, m) {
   const mentions = Array.from(new Set((text.match(/@([a-z0-9_.]{3,20})/g) || []).map(h => playerByHandle(h)).filter(Boolean).map(p => p.uid)));
   const msg = { senderId: S.me.uid, text, type: m.photo ? 'photo' : 'text', createdAt: FV.serverTimestamp(), expireAt: expireAt() };
   if (m.photo) msg.photo = m.photo;
+  if (m.photo && m.once) { msg.once = true; msg.text = ''; msg.openedBy = []; }
   if (m.replyTo) msg.replyTo = { id: m.replyTo.id, text: String(m.replyTo.text || '').slice(0, 120), who: m.replyTo.who || '' };
   if (mentions.length) msg.mentions = mentions;
   const ref = col('chats').doc(chatId);
   await ref.collection('messages').add(msg);
-  const preview = m.photo ? '📷 Photo' + (text ? ' · ' + text : '') : text;
+  const preview = m.photo && m.once ? '📷 Photo · view once' : m.photo ? '📷 Photo' + (text ? ' · ' + text : '') : text;
   await ref.update({ lastMessage: preview.slice(0, 140), lastSenderId: S.me.uid, updatedAt: FV.serverTimestamp(), ['lastRead.' + S.me.uid]: nowMs(), expireAt: expireAt() });
   // alerts: muted people only hear about it when they are @mentioned
   const others = (c.participants || []).filter(u => u !== S.me.uid);
@@ -259,10 +260,11 @@ function openMsgMenu(id) {
   const sender = playerById(m.senderId);
   const canPin = isDM || admin || !(c.settings && c.settings.adminsEdit);
   const sh = openSheet('<div class="x8-sheetmenu">' +
-    '<div class="x8-sheetmsg">' + (m.type === 'photo' ? '<img src="' + esc(m.photo) + '" alt="">' : '') + '<span>' + esc((m.text || '').slice(0, 200)) + '</span></div>' +
+    '<div class="x8-sheetmsg">' + (m.type === 'photo' && !m.once ? '<img src="' + esc(m.photo) + '" alt="">' : '') + '<span>' + esc(m.once ? '📷 View-once photo' : (m.text || '').slice(0, 200)) + '</span></div>' +
     '<button data-v="reply">' + ico('reply') + ' Reply</button>' +
-    (m.text ? '<button data-v="copy">' + ico('copy') + ' Copy text</button>' : '') +
-    (canPin ? '<button data-v="pin">' + ico('pinned') + ' ' + (c.pinned && c.pinned.id === m.id ? 'Unpin' : 'Pin') + ' message</button>' : '') +
+    (m.text && !m.once ? '<button data-v="copy">' + ico('copy') + ' Copy text</button>' : '') +
+    (canEditMsg(m) ? '<button data-v="edit">' + ico('edit') + ' Edit message</button>' : '') +
+    (canPin && !m.once ? '<button data-v="pin">' + ico('pinned') + ' ' + (c.pinned && c.pinned.id === m.id ? 'Unpin' : 'Pin') + ' message</button>' : '') +
     (mine || (admin && !isDM) ? '<button data-v="del" class="is-danger">' + ico('trash') + ' Delete for everyone</button>' : '') +
     (!mine ? '<button data-v="report" class="is-danger">' + ico('flag') + ' Report message</button>' : '') +
   '</div>');
@@ -271,7 +273,8 @@ function openMsgMenu(id) {
     sh.close();
     const v = b.dataset.v, ref = col('chats').doc(chatId);
     try {
-      if (v === 'reply') { CH8.reply = { id: m.id, text: m.text || '', who: mine ? 'yourself' : uname(sender) }; CH8.paintReply && CH8.paintReply(); const i = $('#chatInput'); i && i.focus(); }
+      if (v === 'edit') openEditMsg(chatId, m, c);
+      if (v === 'reply') { CH8.reply = { id: m.id, text: m.once ? '📷 View-once photo' : (m.text || ''), who: mine ? 'yourself' : uname(sender) }; CH8.paintReply && CH8.paintReply(); const i = $('#chatInput'); i && i.focus(); }
       if (v === 'copy') { await copyText(m.text); toast('Copied'); }
       if (v === 'pin') {
         const un = c.pinned && c.pinned.id === m.id;
@@ -298,17 +301,20 @@ function openPhotoSend(chatId) {
     const c = chatById(chatId);
     const sh = openSheet('<div class="x8"><div class="x8-row"><h3 class="sheet-title grow">Send photo</h3>' + (c && isGroupChat(c) ? '<span class="x8-pill">' + esc(chatTitle(c)) + '</span>' : '') + '</div>' +
       '<img class="x8-photoprev" src="' + data + '" alt="Photo to send">' +
-      '<label class="x8-lbl mt-s" for="ph-cap">Caption</label><textarea id="ph-cap" class="x8-input" rows="2" maxlength="500" placeholder="Add a caption…" data-nodraft></textarea>' +
+      '<label class="x8-switchrow mt-s"><span class="x8-once-ic">1</span><span class="grow"><b>View once</b><small class="x8-sub">They can open it one time. No saving, no caption.</small></span><input type="checkbox" class="x8-switch" id="ph-once"></label>' +
+      '<div id="ph-capwrap"><label class="x8-lbl mt-s" for="ph-cap">Caption</label><textarea id="ph-cap" class="x8-input" rows="2" maxlength="500" placeholder="Add a caption…" data-nodraft></textarea></div>' +
       '<div class="muted small mt-s">' + Math.round(data.length * 0.75 / 1024) + ' KB · photos disappear with the chat after ' + RETAIN_DAYS + ' days</div>' +
       '<button class="x8-btn x8-btn--lime x8-btn--block mt" id="ph-send">' + ico('send') + ' Send photo</button></div>');
+    $('#ph-once', sh.el).onchange = (e) => { $('#ph-capwrap', sh.el).hidden = e.target.checked; $('#ph-send', sh.el).innerHTML = ico('send') + (e.target.checked ? ' Send view-once photo' : ' Send photo'); };
     $('#ph-send', sh.el).onclick = (e) => busy(e.currentTarget, async () => {
-      try { await postToChat(chatId, { photo: data, text: $('#ph-cap', sh.el).value.trim(), replyTo: CH8.reply }); CH8.reply = null; CH8.paintReply && CH8.paintReply(); sh.close(); }
+      const once = $('#ph-once', sh.el).checked;
+      try { await postToChat(chatId, { photo: data, once, text: once ? '' : $('#ph-cap', sh.el).value.trim(), replyTo: CH8.reply }); CH8.reply = null; CH8.paintReply && CH8.paintReply(); sh.close(); }
       catch (err) { toast(friendlyError(err), 'error'); }
     });
   });
 }
 function openPhotoViewer(id) {
-  const list = ((S.chatMsgs && S.chatMsgs.list) || []).filter(m => m.type === 'photo' && !m.deletedAt);
+  const list = ((S.chatMsgs && S.chatMsgs.list) || []).filter(m => m.type === 'photo' && !m.deletedAt && !m.once);
   let i = Math.max(0, list.findIndex(m => m.id === id));
   if (!list.length) return;
   const root = document.createElement('div'); root.className = 'x8-viewer';
@@ -326,6 +332,69 @@ function openPhotoViewer(id) {
   root.addEventListener('touchstart', e => { sx = e.touches[0].clientX; }, { passive: true });
   root.addEventListener('touchend', e => { if (sx == null) return; const dx = e.changedTouches[0].clientX - sx; sx = null; if (Math.abs(dx) > 50) { i = (i + (dx < 0 ? 1 : -1) + list.length) % list.length; paint(); } });
   document.addEventListener('keydown', function k(e) { if (!document.body.contains(root)) return document.removeEventListener('keydown', k); if (e.key === 'Escape') root.remove(); if (e.key === 'ArrowRight') { i = (i + 1) % list.length; paint(); } if (e.key === 'ArrowLeft') { i = (i - 1 + list.length) % list.length; paint(); } });
+  document.body.appendChild(root);
+}
+
+/* ---------- edit a sent message (text only, within 15 minutes, like WhatsApp) ---------- */
+const EDIT_WINDOW_MS = 15 * 60000;
+function canEditMsg(m) {
+  return !!m && m.senderId === S.me.uid && (m.type || 'text') === 'text' && !m.deletedAt && !!m.text && !!m.createdAt && nowMs() - toMs(m.createdAt) < EDIT_WINDOW_MS;
+}
+function openEditMsg(chatId, m, c) {
+  const sh = openSheet('<div class="x8"><h3 class="sheet-title">Edit message</h3>' +
+    '<textarea id="em-text" class="x8-input" rows="3" maxlength="2000" data-nodraft>' + esc(m.text) + '</textarea>' +
+    '<div class="muted small mt-s">Everyone sees “edited” on the message. You can edit for 15 minutes after sending.</div>' +
+    '<button class="x8-btn x8-btn--lime x8-btn--block mt" id="em-save">' + ico('check') + ' Save</button></div>');
+  const ta = $('#em-text', sh.el);
+  setTimeout(() => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }, 60);
+  ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('#em-save', sh.el).click(); } });
+  $('#em-save', sh.el).onclick = (e) => busy(e.currentTarget, async () => {
+    const text = ta.value.trim().slice(0, 2000);
+    if (!text) return toast('A message can’t be empty. Use Delete instead.', 'error');
+    if (text === m.text) return sh.close();
+    if (!canEditMsg(m)) { sh.close(); return toast('Messages can only be edited for 15 minutes.', 'error'); }
+    const mentions = Array.from(new Set((text.match(/@([a-z0-9_.]{3,20})/g) || []).map(h => playerByHandle(h)).filter(Boolean).map(p => p.uid)));
+    try {
+      const ref = col('chats').doc(chatId);
+      await ref.collection('messages').doc(m.id).update({ text, mentions, editedAt: FV.serverTimestamp() });
+      if (c && c.lastSenderId === S.me.uid && c.lastMessage === String(m.text).slice(0, 140)) ref.update({ lastMessage: text.slice(0, 140) }).catch(() => {});
+      if (c && c.pinned && c.pinned.id === m.id) ref.update({ 'pinned.text': text.slice(0, 120) }).catch(() => {});
+      sh.close();
+    } catch (err) { toast(friendlyError(err), 'error'); }
+  });
+}
+
+/* ---------- view-once photos ---------- */
+function onceOthers(c, m) { return ((c && c.participants) || []).filter(u => u !== m.senderId); }
+function onceBubbleHTML(m, c, mine) {
+  const opened = m.openedBy || [];
+  const icon = '<span class="x8-once-ic' + (mine || opened.includes(S.me.uid) || !m.photo ? ' is-done' : '') + '">1</span>';
+  if (mine) {
+    const others = onceOthers(c, m), n = opened.filter(u => others.includes(u)).length;
+    const st = !n ? 'View once' : isGroupChat(c) ? 'Opened by ' + n + (others.length ? ' of ' + others.length : '') : 'Opened';
+    return '<span class="msg__once">' + icon + '<span><b>Photo</b><small>' + st + '</small></span></span>';
+  }
+  if (opened.includes(S.me.uid) || !m.photo) return '<span class="msg__once">' + icon + '<span><b>Opened</b><small>View-once photo</small></span></span>';
+  return '<button class="msg__once is-new" data-act="once-open" data-id="' + m.id + '">' + icon + '<span><b>Photo</b><small>Tap to view once</small></span></button>';
+}
+async function openOncePhoto(id) {
+  const m = msgById(id), chatId = S.chatMsgs && S.chatMsgs.id;
+  if (!m || !m.once || !m.photo || m.senderId === S.me.uid || (m.openedBy || []).includes(S.me.uid)) return;
+  const c = chatById(chatId) || {}, photo = m.photo, p = playerById(m.senderId) || {};
+  const ref = col('chats').doc(chatId).collection('messages').doc(m.id);
+  // mark it opened first; once every recipient has opened it, the photo itself is removed
+  const opened = (m.openedBy || []).concat(S.me.uid), all = onceOthers(c, m).every(u => opened.includes(u));
+  try { await ref.update(all ? { openedBy: FV.arrayUnion(S.me.uid), photo: FV.delete() } : { openedBy: FV.arrayUnion(S.me.uid) }); }
+  catch (err) { return toast(friendlyError(err), 'error'); }
+  const root = document.createElement('div'); root.className = 'x8-viewer x8-viewer--once';
+  root.innerHTML = '<div class="x8-viewer__top"><span class="grow">' + nameHTML(p, { extra: clock(m.createdAt) }) + '</span><span class="x8-pill"><span class="x8-once-ic">1</span> View once</span><button class="x8-iconbtn" data-v="close" aria-label="Close">' + ico('close') + '</button></div>' +
+    '<div class="x8-viewer__img"><img src="' + esc(photo) + '" alt="Photo" draggable="false"></div>' +
+    '<div class="x8-viewer__cap">This photo disappears when you close it.</div>';
+  const vis = () => { if (document.hidden) close(); };
+  const close = () => { root.remove(); document.removeEventListener('visibilitychange', vis); };
+  root.addEventListener('click', e => { if (e.target.closest('[data-v="close"]')) close(); });
+  root.addEventListener('contextmenu', e => e.preventDefault());
+  document.addEventListener('visibilitychange', vis);
   document.body.appendChild(root);
 }
 
@@ -349,7 +418,7 @@ function mountNewGroup(el) {
       (st.step === 1 ?
         '<label class="x8-search">' + ico('search') + '<input id="ng-q" type="search" placeholder="Search players or @username…" value="' + esc(st.q) + '" data-nodraft></label>' +
         '<small class="x8-lbl mt">Selected (' + st.sel.length + ')</small><div class="x8-chips">' + (st.sel.length ? st.sel.map(u => { const p = playerById(u) || { uid: u, name: '?' }; return '<button class="x8-chip x8-chip--on" data-act="ng-toggle" data-id="' + u + '">' + avatarHTML(p, 'xs') + esc(uname(p)) + ' ' + ico('close', 'ico--xs') + '</button>'; }).join('') : '<span class="muted small">You can also add people later with the invite link.</span>') + '</div>' +
-        '<small class="x8-lbl mt">' + (q ? 'Results' : 'People you chat or play with') + '</small><div class="x8-list">' + (people.length ? people.map(p => '<button class="x8-item" data-act="ng-toggle" data-id="' + p.uid + '">' + avatarHTML(p, 'md') + '<span class="grow">' + nameHTML(p, { extra: 'NTRP ' + esc(p.level || '—') }) + '</span><span class="x8-tick' + (st.sel.includes(p.uid) ? ' is-on' : '') + '">' + ico('check') + '</span></button>').join('') : '<div class="muted small">Search by @username to add someone.</div>') + '</div>' +
+        '<small class="x8-lbl mt">' + (q ? 'Results' : 'People you chat or play with') + '</small><div class="x8-list">' + (people.length ? people.map(p => '<button class="x8-item" data-act="ng-toggle" data-id="' + p.uid + '">' + avatarHTML(p, 'md') + '<span class="grow">' + nameHTML(p, { extra: lvlTag() + ' ' + esc(p.level || '—') }) + '</span><span class="x8-tick' + (st.sel.includes(p.uid) ? ' is-on' : '') + '">' + ico('check') + '</span></button>').join('') : '<div class="muted small">Search by @username to add someone.</div>') + '</div>' +
         '<div class="x8-bottombar"><button class="x8-btn x8-btn--lime x8-btn--block" data-act="ng-next">Next: group details ' + ico('chev') + '</button></div>'
       :
         '<section class="x8-card x8-row"><button class="x8-photopick" data-act="ng-photo">' + (st.photo ? '<img src="' + esc(st.photo) + '" alt="">' : ico('camera')) + '</button><span class="grow"><b>Group photo</b><small class="x8-sub">Tap to pick a court or club photo</small></span></section>' +
@@ -442,7 +511,7 @@ function mountGroupInfo(el, params) {
   const offs = [];
   const c0 = chatById(chatId);
   if (c0 && isChatAdmin(c0)) offs.push(ref.collection('requests').onSnapshot(s => { reqs = s.docs.map(d => ({ id: d.id, ...d.data() })); paint(); }, () => {}));
-  ref.collection('messages').where('type', '==', 'photo').limit(60).get().then(s => { media = s.docs.map(d => ({ id: d.id, ...d.data() })).filter(m => !m.deletedAt && isFresh(m.createdAt)).sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt)); S.chatMsgs = { id: chatId, list: media }; paint(); }).catch(() => {});
+  ref.collection('messages').where('type', '==', 'photo').limit(60).get().then(s => { media = s.docs.map(d => ({ id: d.id, ...d.data() })).filter(m => !m.deletedAt && !m.once && isFresh(m.createdAt)).sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt)); S.chatMsgs = { id: chatId, list: media }; paint(); }).catch(() => {});
   offs.push(onData(k => { if (['chats', 'players', 'communities'].includes(k)) paint(); }));
   const h = (e) => {
     const b = e.target.closest('[data-act^="gi-"]'); if (!b) return;
@@ -686,9 +755,10 @@ Object.assign(ACT, {
     const sh = openSheet('<div class="x8"><h3 class="sheet-title">Join with a link or code</h3><p class="sheet-sub">Paste a RUBIX group link, or type the code at the end of it.</p><input id="jl-in" class="x8-input mt" placeholder="…/#/g/abcd2345" data-nodraft><button class="x8-btn x8-btn--lime x8-btn--block mt" id="jl-go">Open invite</button></div>');
     $('#jl-go', sh.el).onclick = () => { const v = $('#jl-in', sh.el).value.trim(); const m = v.match(/#\/g\/([a-z0-9]+)/i) || v.match(/^([a-z0-9]{6,12})$/i); if (!m) return toast('That doesn\'t look like a RUBIX group link.', 'error'); sh.close(); navigate('#/g/' + m[1].toLowerCase()); };
   },
-  'msg-menu': (el, e) => { if (e && e.target.closest('a, .x8-mention, [data-act="photo-view"], [data-act="msg-jump"]')) return; openMsgMenu(el.dataset.id); },
+  'msg-menu': (el, e) => { if (e && e.target.closest('a, .x8-mention, [data-act="photo-view"], [data-act="once-open"], [data-act="msg-jump"]')) return; openMsgMenu(el.dataset.id); },
   'msg-jump': (el, e) => { if (e) e.stopPropagation(); const t = document.querySelector('[data-mid="' + el.dataset.id + '"]'); if (t) { t.scrollIntoView({ behavior: 'smooth', block: 'center' }); t.classList.add('is-flash'); setTimeout(() => t.classList.remove('is-flash'), 1400); } else toast('That message is no longer here.'); },
   'reply-cancel': () => { CH8.reply = null; CH8.paintReply && CH8.paintReply(); },
+  'once-open': (el, e) => { if (e) e.stopPropagation(); openOncePhoto(el.dataset.id); },
   'photo-view': (el, e) => { if (e) e.stopPropagation(); openPhotoViewer(el.dataset.id); },
   'chat-photo': () => { const id = (location.hash.match(/#\/chat\/([\w-]+)/) || [])[1]; if (id) openPhotoSend(id); },
   'cm-chat': (el) => openCommunityChat(el.dataset.id),

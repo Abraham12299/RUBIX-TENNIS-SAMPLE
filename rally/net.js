@@ -17,7 +17,7 @@
     newCode: () => rand(5), clean: c => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5),
     async open(code, on) {
       await this.close(); if (unsafe) throw new Error('config.js holds a secret key. Remove it and use the publishable key.');
-      this.code = code; this.on = on; this.host = null; this.rtt = 0; const topic = 'rubix-rally-' + code, get = m => { if (m && m.f && m.f !== uid && (!m.to || m.to === uid)) { if (m.k === 'ping') return NET.send('pong', m.d, m.f); if (m.k === 'pong') { const r = performance.now() - m.d; if (r >= 0 && r < 5000) NET.rtt = NET.rtt ? Math.min(NET.rtt * 1.08, r) : r; return; } NET.on.msg && NET.on.msg(m); } };
+      this.code = code; this.on = on; this.host = null; this.rtt = 0; const sp = (location.search.match(/sport=(padel|pickle)/) || [])[1], topic = 'rubix-rally-' + (sp ? sp + '-' : '') + code, get = m => { if (m && m.f && m.f !== uid && (!m.to || m.to === uid)) { if (m.k === 'ping') return NET.send('pong', m.d, m.f); if (m.k === 'pong') { const r = performance.now() - m.d; if (r >= 0 && r < 5000) NET.rtt = NET.rtt ? Math.min(NET.rtt * 1.08, r) : r; return; } NET.on.msg && NET.on.msg(m); } };
       if (!ready) { const c = new BroadcastChannel(topic); c.onmessage = e => get(e.data); link = { send: m => c.postMessage(m), close: () => c.close() }; }
       else {
         await load(LIB, () => window.supabase);

@@ -27,11 +27,11 @@ function pendingReviews(windowMs) {
   const me = S.me.uid, skip = reviewSkipSet(), since = nowMs() - (windowMs || REVIEW_WINDOW_MS), out = [];
   S.matches.forEach(m => {
     if (!['verified', 'awaiting_confirm', 'disputed'].includes(m.status)) return;
-    if (m.p1 !== me && m.p2 !== me) return;
+    if (!inMatch(m, me)) return;
     const t = toMs(m.finishedAt || m.updatedAt || m.createdAt);
     if (t && t < since) return;
     if (myReviewOf(m.id) || skip.has(m.id)) return;
-    out.push({ kind: 'match', id: m.id, other: m.p1 === me ? m.p2 : m.p1, t: t || nowMs() });
+    out.push({ kind: 'match', id: m.id, other: opponentsOf(m, me)[0], t: t || nowMs() });
   });
   (S.meetups || []).forEach(mt => {
     if (typeof meetLive === 'function' && meetLive(mt)) return;              // still on: review after it ends
@@ -39,7 +39,7 @@ function pendingReviews(windowMs) {
     if (t && t < since) return;
     const other = (mt.participants || []).find(p => p !== me);
     if (!other || myReviewOf(mt.id) || skip.has(mt.id)) return;
-    const scored = S.matches.some(m => [m.p1, m.p2].includes(me) && [m.p1, m.p2].includes(other) && toMs(m.createdAt) >= t - 3600000);
+    const scored = S.matches.some(m => inMatch(m, me) && inMatch(m, other) && toMs(m.createdAt) >= t - 3600000);
     if (scored) return;                                                       // the match review covers it
     out.push({ kind: 'meet', id: mt.id, other, t: t || nowMs() });
   });
@@ -74,7 +74,7 @@ function reviewScoreHTML(item) {
   if (item.kind === 'match') {
     const m = S.matches.find(x => x.id === item.id);
     if (!m) return '';
-    const s = scoreFromDoc(m), iWon = m.winner != null && (m.winner === 0) === (m.p1 === me);
+    const s = scoreFromDoc(m), iWon = m.winner != null && (m.winner === 0) === (sideOf(m, me) === 0);
     const status = m.status === 'verified' ? '<span class="badge badge--green">Confirmed</span>' : m.status === 'disputed' ? '<span class="badge badge--red">Disputed</span>' : '<span class="badge badge--amber">Awaiting confirmation</span>';
     const needMe = m.status === 'awaiting_confirm' && m.reportedBy !== me;
     return '<div class="review-score"><div class="row-flex"><div class="grow"><div class="muted small">Score (yours first)</div><b class="review-score__v">' + scoreLine(m, me) + '</b>' +

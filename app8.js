@@ -4,13 +4,15 @@
    updates without a forced refresh · admin feature switches
    (RUBIX RALLY) · small shared helpers for the v8 screens.
    ============================================================ */
-const APP_VERSION = '8.0.1';
+const APP_VERSION = '8.1.0';
 window.ACT = window.ACT || {};
 Object.assign(COL, {
   notifs: 'rubix_notifs', calls: 'rubix_calls', hitters: 'rubix_hitters',
   handles: 'rubix_handles', settings: 'rubix_settings', invites: 'rubix_invites'
 });
 Object.assign(ICONS, {
+  refresh: '<path d="M20 11a8 8 0 0 0-14.6-4.5L4 8"/><path d="M4 3.5V8h4.5"/><path d="M4 13a8 8 0 0 0 14.6 4.5L20 16"/><path d="M20 20.5V16h-4.5"/>',
+  chevDown: '<path d="M6 9.5 12 15.5l6-6"/>',
   phone: '<path d="M5 3.5h3.5l1.8 4.5-2.3 1.5a12 12 0 0 0 6.5 6.5l1.5-2.3 4.5 1.8V19a1.5 1.5 0 0 1-1.5 1.5A16.5 16.5 0 0 1 3.5 5 1.5 1.5 0 0 1 5 3.5Z"/>',
   phoneOff: '<path d="M3 13.5c4.9-4.4 13.1-4.4 18 0l-2.2 2.6-3.4-1.4-.4-2.8a10 10 0 0 0-6 0l-.4 2.8-3.4 1.4L3 13.5Z"/>',
   video: '<rect x="3" y="6.5" width="12.5" height="11" rx="2.5"/><path d="m15.5 10.5 5.5-3v9l-5.5-3"/>',
@@ -161,12 +163,28 @@ function featuresStart() {
   const t = setInterval(() => { const o = rallyOpenToAll(); if (wasOpen !== null && o !== wasOpen) emit('features'); wasOpen = o; }, 5000); // the window closes by itself
   S.unsubs.push(() => clearInterval(t));
 }
-function rallyOpenToAll() { return toMs(FEAT.rally.openUntil) > nowMs(); }
+/* Phones' clocks are often a few minutes off. RUBIX checks the real time from the web server once,
+   so the RALLY countdown is the same on every phone. */
+const CLOCK = { skew: 0 };
+function syncClock() {
+  const t0 = Date.now();
+  fetch(location.pathname + '?t=' + t0, { method: 'HEAD', cache: 'no-store' }).then(r => {
+    const d = Date.parse(r.headers.get('date') || ''); if (!d) return;
+    const t1 = Date.now(); CLOCK.skew = d + 500 - (t0 + t1) / 2; // the server's time is rounded down to the second
+  }).catch(() => {});
+}
+syncClock(); setInterval(syncClock, 30 * 60000);
+function realNow() { return Date.now() + CLOCK.skew; }
+function rallyEnd() { const r = FEAT.rally || {}; const at = toMs(r.openedAt); return at && r.minutes ? at + r.minutes * 60000 : toMs(r.openUntil); }
+function rallyOpenToAll() { return rallyEnd() > realNow(); }
 function rallyAllowed() { return !!S.isAdmin || rallyOpenToAll(); }
-function rallyLeftText() { const s = Math.max(0, Math.round((toMs(FEAT.rally.openUntil) - nowMs()) / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+function rallyLeftText() { const s = Math.max(0, Math.ceil((rallyEnd() - realNow()) / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+/* the countdown on every RALLY tile ticks every second */
+setInterval(() => { const els = document.querySelectorAll('.rally-left'); if (!els.length) return; const t = rallyLeftText(); els.forEach(e => { e.textContent = t; }); }, 1000);
 function rallyURL() {
   const q = new URLSearchParams({ name: (S.me && (S.me.handle || firstName(S.me))) || '', uid: (S.me && S.me.uid) || '' });
-  return 'rally/index.html#' + q.toString();
+  const sp = typeof curSport === 'function' ? curSport() : 'tennis';
+  return 'rally/index.html' + (sp === 'padel' || sp === 'pickle' ? '?sport=' + sp : '') + '#' + q.toString();
 }
 ACT['rally-open'] = () => {
   if (!rallyAllowed()) return toast('RUBIX RALLY is closed right now.', 'error');
@@ -174,5 +192,5 @@ ACT['rally-open'] = () => {
 };
 function rallyTileHTML() {
   if (!S.me || !rallyAllowed()) return '';
-  return '<button class="rally-tile" data-act="rally-open">' + ico('gamepad') + '<span class="grow"><b>Play RUBIX RALLY</b><small>' + (rallyOpenToAll() ? 'Open to everyone · ' + rallyLeftText() + ' left' : 'Admin preview · hidden from players') + '</small></span>' + ico('chev') + '</button>';
+  return '<button class="rally-tile" data-act="rally-open">' + ico('gamepad') + '<span class="grow"><b>Play RUBIX RALLY</b><small>' + (rallyOpenToAll() ? 'Open to everyone · <span class="rally-left">' + rallyLeftText() + '</span> left' : 'Admin preview · hidden from players') + '</small></span>' + ico('chev') + '</button>';
 }

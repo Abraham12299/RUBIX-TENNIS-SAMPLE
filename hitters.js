@@ -39,7 +39,7 @@ function mountBecomeHitter(el) {
   const mine = myHitterDocs();
   const first = mine[0] || {};
   if (!HIT.sel) HIT.sel = mine.map(h => h.courtId);
-  const st = { rate: first.rate != null ? first.rate : '', levels: first.levels || (S.me.level ? (Math.max(1, parseFloat(S.me.level) - 0.5)).toFixed(1) + ' – ' + (parseFloat(S.me.level) + 0.5).toFixed(1) + ' NTRP' : ''), avail: first.availability || '', bio: first.bio || '' };
+  const st = { rate: first.rate != null ? first.rate : '', levels: first.levels || (S.me.level ? (Math.max(1, parseFloat(S.me.level) - 0.5)).toFixed(1) + ' – ' + (parseFloat(S.me.level) + 0.5).toFixed(1) + ' ' + lvlTag() : ''), avail: first.availability || '', bio: first.bio || '' };
   const paint = () => {
     const q = HIT.q.trim().toLowerCase();
     const courts = allCourts().map(c => ({ c, d: haversineKm(S.myLoc, c) })).filter(x => !q || [x.c.name, x.c.address, x.c.city].some(v => String(v || '').toLowerCase().includes(q)))
@@ -53,7 +53,7 @@ function mountBecomeHitter(el) {
         '<div class="x8-lockcard">' + ico('lock') + '<span>More courts coming with RUBIX Plus</span></div></section>' +
       '<section class="x8-card stack">' +
         '<label class="x8-lbl" for="ht-rate">Rate per hour (' + CURRENCY + ')</label><input id="ht-rate" class="x8-input" type="number" min="0" max="5000" step="5" inputmode="numeric" placeholder="e.g. 80" value="' + esc(st.rate) + '">' +
-        '<label class="x8-lbl" for="ht-lv">Levels you hit with (NTRP range)</label><input id="ht-lv" class="x8-input" maxlength="40" placeholder="e.g. 3.0 – 4.5 NTRP" value="' + esc(st.levels) + '">' +
+        '<label class="x8-lbl" for="ht-lv">Levels you hit with (level range)</label><input id="ht-lv" class="x8-input" maxlength="40" placeholder="e.g. 3.0 – 4.5" value="' + esc(st.levels) + '">' +
         '<label class="x8-lbl" for="ht-av">Available days &amp; times</label><input id="ht-av" class="x8-input" maxlength="80" placeholder="e.g. Mon–Fri 5–8 PM · Sat 7–11 AM" value="' + esc(st.avail) + '">' +
         '<label class="x8-lbl" for="ht-bio">Short bio</label><textarea id="ht-bio" class="x8-input" rows="3" maxlength="240" placeholder="What you offer: drills, footwork, practice sets…">' + esc(st.bio) + '</textarea></section>' +
       '<button class="x8-btn x8-btn--lime x8-btn--block" data-act="ht-submit">' + (mine.length ? 'Save hitter profile' : 'Submit hitter application') + '</button>' +
@@ -95,11 +95,11 @@ async function saveHitter(st) {
   const info = { uid: S.me.uid, rate, levels: st.levels, availability: st.avail, bio: st.bio, updatedAt: FV.serverTimestamp() };
   mine.filter(h => !HIT.sel.includes(h.courtId)).forEach(h => b.delete(col('hitters').doc(h.id)));
   HIT.sel.forEach(courtId => {
-    const ex = mine.find(h => h.courtId === courtId), ref = col('hitters').doc(S.me.uid + '_' + courtId);
+    const ex = mine.find(h => h.courtId === courtId), ref = col('hitters').doc(S.me.uid + '_' + courtId + ((typeof curSport === 'function' ? curSport() : 'tennis') === 'tennis' ? '' : '_' + (typeof curSport === 'function' ? curSport() : 'tennis')));
     if (ex) { b.update(ref, info); return; }
     const coaches = coachesForCourt(courtId).map(c => c.uid).filter(u => u !== S.me.uid);
     coaches.forEach(u => coachTo.add(u)); newCourts.push(courtId);
-    b.set(ref, Object.assign({}, info, { courtId, courtName: (courtById(courtId) || {}).name || '', coachStatus: coaches.length ? 'pending' : 'none', adminStatus: 'pending', createdAt: FV.serverTimestamp() }));
+    b.set(ref, Object.assign({}, info, { sport: (typeof curSport === 'function' ? curSport() : 'tennis'), courtId, courtName: (courtById(courtId) || {}).name || '', coachStatus: coaches.length ? 'pending' : 'none', adminStatus: 'pending', createdAt: FV.serverTimestamp() }));
   });
   try { await b.commit(); } catch (e) { toast(friendlyError(e), 'error'); return false; }
   if (coachTo.size) notify(Array.from(coachTo), { kind: 'hitter', title: 'New hitter request', body: uname(S.me) + ' wants to be a hitter at your court · ' + CURRENCY + ' ' + rate + '/hr', hash: '#/coach' });
@@ -113,7 +113,7 @@ function coachHitterRequestsHTML() {
   return '<section class="card card--pad mt"><div class="row-flex"><h3 class="h2 grow">Hitter requests</h3>' + (list.length ? '<span class="badge badge--green">' + list.length + '</span>' : '') + '</div>' +
     '<p class="muted small mt-s">Players who want to be hitters at your courts. You approve first, then a RUBIX admin finalises.</p>' +
     (list.length ? list.map(h => { const p = playerById(h.uid) || { uid: h.uid, name: 'Player' }, c = courtById(h.courtId) || { name: h.courtName };
-      return '<div class="x8-hreq"><div class="x8-row">' + avatarHTML(p, 'md') + '<span class="grow">' + nameHTML(p, { extra: 'NTRP ' + esc(p.level || '—') }) + '</span><b class="x8-rate">' + rateText(h) + '</b></div>' +
+      return '<div class="x8-hreq"><div class="x8-row">' + avatarHTML(p, 'md') + '<span class="grow">' + nameHTML(p, { extra: lvlTag() + ' ' + esc(p.level || '—') }) + '</span><b class="x8-rate">' + rateText(h) + '</b></div>' +
         '<div class="x8-sub mt-s">' + ico('pin', 'ico--xs') + ' ' + esc(c.name) + (h.levels ? ' · hits with ' + esc(h.levels) : '') + (h.availability ? ' · ' + esc(h.availability) : '') + '</div>' +
         (h.bio ? '<p class="small mt-s">' + esc(h.bio) + '</p>' : '') +
         '<div class="btn-row mt-s"><button class="btn btn--ghost" data-act="ht-coach" data-id="' + h.id + '" data-v="declined">Decline</button><button class="btn btn--primary" data-act="ht-coach" data-id="' + h.id + '" data-v="approved">Approve</button></div></div>'; }).join('')
@@ -159,7 +159,7 @@ function courtHittersHTML(c) {
   return '<section class="x8 x8-courthit"><div class="x8-row"><h3 class="x8-h3 grow">Hitters at this court</h3>' + (mineHere ? '<button class="x8-link" data-act="nav" data-to="#/hitter">Your hitter profile</button>' : '<button class="x8-link" data-act="nav" data-to="#/hitter">Become a hitter</button>') + '</div>' +
     (list.length ? list.map(h => { const p = playerById(h.uid) || { uid: h.uid, name: 'Player' }, talked = S.chats.some(ch => ch.id === dmId(S.me.uid, h.uid) && ch.lastMessage);
       return '<article class="x8-card"><div class="x8-row">' + avatarHTML(p, 'md') + '<span class="grow" data-act="nav" data-to="#/player/' + h.uid + '" style="cursor:pointer">' + nameHTML(p) + (h.availability ? '<small class="x8-sub">' + esc(h.availability) + '</small>' : '') + '</span>' +
-        '<span class="x8-rcol"><span class="x8-pill">' + esc(h.levels || ('NTRP ' + (p.level || '—'))) + '</span><b class="x8-rate">' + rateText(h) + '</b></span></div>' +
+        '<span class="x8-rcol"><span class="x8-pill">' + esc(h.levels || (lvlTag() + ' ' + (p.level || '—'))) + '</span><b class="x8-rate">' + rateText(h) + '</b></span></div>' +
         (h.bio ? '<p class="small mt-s">' + esc(h.bio) + '</p>' : '') +
         (h.uid === S.me.uid ? '' : '<div class="x8-btnrow"><button class="x8-btn x8-btn--lime x8-btn--sm" data-act="message" data-id="' + h.uid + '">' + ico('chat') + ' Message</button>' +
           (talked ? '<button class="x8-btn x8-btn--ghost x8-btn--sm" data-act="call-start" data-id="' + h.uid + '" data-kind="voice">' + ico('phone') + ' Call</button>' : '<button class="x8-btn x8-btn--ghost x8-btn--sm" data-act="invite" data-id="' + h.uid + '">' + ico('send') + ' Invite to hit</button>') + '</div>') +

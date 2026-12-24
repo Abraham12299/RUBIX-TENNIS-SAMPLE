@@ -104,7 +104,7 @@ function paintNav() {
   };
   $('#tabbar').innerHTML = TABS.map(t => '<button class="tab ' + (currentTab === t.id ? 'is-on' : '') + '" data-act="nav" data-to="' + t.to + '"><span class="tab__i">' + ico(t.icon) + badge(t.id) + '</span><span>' + t.label + '</span></button>').join('');
   $('#topnav').innerHTML =
-    '<button class="brand brand--nav" data-act="nav" data-to="#/discover"><img class="brand__logo" src="logo-sm.png" alt="">RUBIX TENNIS</button>' +
+    (typeof sportBrandHTML === 'function' ? sportBrandHTML('brand--nav') : '<button class="brand brand--nav" data-act="nav" data-to="#/discover"><img class="brand__logo" src="logo-sm.png" alt="">RUBIX TENNIS</button>') +
     '<nav class="topnav__links">' + TOP_LINKS.map(l => '<button class="topnav__a ' + (currentTab === l.id ? 'is-on' : '') + '" data-act="nav" data-to="' + l.to + '">' + l.label + badge(l.id) + '</button>').join('') + '</nav>' +
     '<div class="grow"></div>' +
     '<button class="avail-pill avail-pill--nav ' + (S.available ? 'is-on' : '') + '" data-act="toggle-available"><span class="avail-pill__dot"></span>' + (S.available ? 'Available' : 'Go available') + '</button>' +
@@ -187,6 +187,7 @@ async function finishOnboarding(btn) {
       uid: S.user.uid, name: d.name, nameLower: d.name.toLowerCase(), photo: d.photo || '', cover: '',
       level: d.level, hand: d.hand, surface: d.surface, city: d.city, region: d.region, bio: d.bio,
       playstyle: d.playstyle, interests: d.interests, role: 'player', isNational: false, banned: false,
+      sports: (d.sportsPlayed && d.sportsPlayed.length ? d.sportsPlayed : ['Tennis']).map(n => ({ Tennis: 'tennis', Padel: 'padel', Pickleball: 'pickle' })[n]).filter(Boolean),
       blocked: [], profileComplete: true, createdAt: FV.serverTimestamp(), updatedAt: FV.serverTimestamp()
     };
     try {

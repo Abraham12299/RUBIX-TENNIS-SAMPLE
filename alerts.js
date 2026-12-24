@@ -140,13 +140,17 @@ function mountNotifSettings(el) {
       ? '<div class="x8-row"><span class="x8-dot x8-dot--on"></span><span class="grow"><b>Alerts are on for this phone</b><small class="x8-sub">' + (pushReady() ? 'They arrive even when RUBIX is closed.' : 'They show while RUBIX is open.') + '</small></span><button class="x8-btn x8-btn--ghost x8-btn--sm" data-act="push-off">Turn off</button></div>'
       : '<div class="x8-row"><span class="x8-dot"></span><span class="grow"><b>Alerts are off for this phone</b></span><button class="x8-btn x8-btn--lime x8-btn--sm" data-act="nav" data-to="#/alerts/turn-on">Turn on</button></div>') + '</section>' +
     '<section class="x8-card">' + sw('mute', 'Mute all alerts', 'Pause every RUBIX push notification') + '</section>' +
+    (typeof SPORT_IDS !== 'undefined' ? '<section class="x8-card" id="ns-sports"><h3 class="x8-h3">Sports</h3><p class="x8-sub">Get requests, results and reminders only for the sports you switch on. Chats and calls always come through.</p>' +
+      SPORT_IDS.map(s => '<label class="x8-switchrow"><span class="sp-mini">' + sportCourtSVG(s) + '</span><span class="grow"><b>' + esc(SPORTS[s].brand) + '</b><small class="x8-sub">' + esc(SPORTS[s].name) + ' alerts</small></span><input type="checkbox" class="x8-switch ns-sport" data-s="' + s + '"' + (followsSportAlerts(S.meRaw || S.me, s) ? ' checked' : '') + '></label>').join('') + '</section>' : '') +
     '<section class="x8-card" id="ns-types"><h3 class="x8-h3">Alert types</h3>' + NOTIF_KINDS.map(k => sw(k[0], k[1])).join('') + '</section>' +
     '<section class="x8-card">' + sw('quiet', 'Quiet hours', 'Silence alerts overnight (calls still ring)') +
       '<div class="x8-grid2 mt-s"><label class="x8-timebox"><small>From</small><input type="time" id="ns-from" value="' + esc(p.qFrom) + '"></label><label class="x8-timebox"><small>Until</small><input type="time" id="ns-to" value="' + esc(p.qTo) + '"></label></div></section>' +
   '</div>';
   const save = debounce(() => {
     const n = notifPrefs();
-    $$('.x8-switch', el).forEach(i => { n[i.dataset.k] = i.checked; });
+    $$('.x8-switch[data-k]', el).forEach(i => { n[i.dataset.k] = i.checked; });
+    const sports = $$('.ns-sport', el).filter(i => i.checked).map(i => i.dataset.s);
+    if ($$('.ns-sport', el).length) { if (!sports.length) { toast('Keep at least one sport switched on, or use Mute all alerts.', 'error'); $('.ns-sport', el).checked = true; sports.push($('.ns-sport', el).dataset.s); } n.sports = sports; }
     n.qFrom = $('#ns-from', el).value || '22:00'; n.qTo = $('#ns-to', el).value || '07:00';
     $('#ns-types', el).classList.toggle('is-off', n.mute);
     saveNotifPrefs(n).then(() => toast('Saved', 'ok')).catch(e => toast(friendlyError(e), 'error'));

@@ -4,6 +4,7 @@
    navigation. Loaded last.
    ============================================================ */
 ROUTES.push(
+  [/^#\/sports$/, (el) => mountSportPicker(el), { tab: 'discover' }],
   [/^#\/username$/, (el) => mountHandlePicker(el, 'change'), { tab: 'me' }],
   [/^#\/find$/, (el) => mountFindPlayers(el), { tab: 'chats' }],
   [/^#\/alerts$/, (el) => mountNotifCentre(el), { tab: 'me' }],
@@ -37,8 +38,11 @@ renderRoute = function () {
     mountHandlePicker($('#view'), 'first');
     return;
   }
+  // the front page: pick Tennis, Padel or Pickleball each time RUBIX opens
+  if (typeof needsSportPick === 'function' && needsSportPick()) { location.replace('#/sports'); return; }
   if ($('#topnav') && S.me && S.me.handle) { $('#topnav').hidden = false; $('#tabbar').hidden = false; }
   _renderRoute();
+  if (typeof paintSportBrand === 'function') paintSportBrand();
   if (!DRAFTS.restored && S.me && S.me.profileComplete) { DRAFTS.restored = true; setTimeout(() => restoreDrafts($('#view')), 500); }
   paintUpdatePill();
 };
@@ -78,7 +82,7 @@ onData(k => {
   if (k === 'matches') {
     S.matches.filter(m => m.status === 'awaiting_confirm' && m.reportedBy === S.me.uid && !RESULT_SENT.has(m.id) && nowMs() - (toMs(m.finishedAt) || nowMs()) < 6 * 3600000).forEach(m => {
       RESULT_SENT.add(m.id);
-      const other = m.p1 === S.me.uid ? m.p2 : m.p1;
+      const other = opponentsOf(m, S.me.uid)[0];
       notify([other], { kind: 'result', title: 'Confirm your result', body: uname(S.me) + ' reported ' + (typeof scoreLine === 'function' ? scoreLine(m, other) : 'your match'), hash: '#/match/' + m.id });
     });
     try { localStorage.setItem('rubix-result-sent', JSON.stringify(Array.from(RESULT_SENT).slice(-80))); } catch (e) {}
@@ -101,3 +105,20 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('mess
 /* v7's "while RUBIX is open in the background" alerts step aside once real push alerts are on, so nothing shows twice */
 const _alertUser = alertUser;
 alertUser = function (title, body, tag, hash) { if (typeof pushOn === 'function' && pushOn()) return; _alertUser(title, body, tag, hash); };
+
+/* ---------- Android fixes (v8.1) ----------
+   1. Tapping a button on Android "focuses" it, and Chrome then scrolls any box to show it, even boxes that are
+      not meant to scroll (like the Discover panel when it is tucked down). Buttons no longer take focus on tap.
+   2. If a box that cannot be scrolled by hand gets scrolled anyway, it is put straight back. */
+document.addEventListener('mousedown', (e) => {
+  const t = e.target;
+  if (!t || !t.closest || t.closest('input, textarea, select, [contenteditable], .leaflet-container, label')) return;
+  if (t.closest('button, [data-act], a.btn, .x8-btn, .seg__b')) e.preventDefault();
+}, true);
+document.addEventListener('scroll', (e) => {
+  const el = e.target;
+  if (!el || el === document || !el.nodeType || el.scrollTop === 0 && el.scrollLeft === 0) return;
+  const cs = getComputedStyle(el);
+  if ((cs.overflowY === 'hidden' || cs.overflowY === 'clip') && el.scrollTop) el.scrollTop = 0;
+  if ((cs.overflowX === 'hidden' || cs.overflowX === 'clip') && el.scrollLeft) el.scrollLeft = 0;
+}, true);

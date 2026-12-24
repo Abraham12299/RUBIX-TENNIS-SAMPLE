@@ -42,8 +42,8 @@ function mountLive(el) {
   const draw = () => {
     const me = S.me.uid;
     const confirm = pendingConfirmations();
-    const myLive = S.matches.filter(m => m.status === 'live' && (m.p1 === me || m.p2 === me));
-    const live = watchableLive().filter(m => m.p1 !== me && m.p2 !== me);
+    const myLive = S.matches.filter(m => m.status === 'live' && inMatch(m, me));
+    const live = watchableLive().filter(m => !inMatch(m, me));
     const recent = S.matches.filter(m => m.status === 'verified').sort((a, b) => toMs(b.finishedAt) - toMs(a.finishedAt)).slice(0, 18);
     const waiting = S.matches.filter(m => m.status === 'awaiting_confirm' && m.reportedBy === me);
     const toReview = typeof pendingReviews === 'function' ? pendingReviews().filter(x => !(x.kind === 'match' && confirm.some(c => c.id === x.id))) : [];
@@ -115,7 +115,7 @@ function mountMatch(el, params) {
 
 function reviewAfter(matchId) {
   const m = S.matches.find(x => x.id === matchId);
-  if (m && !S.myReviews.get(matchId)) setTimeout(() => openReview({ kind: 'match', id: matchId, other: m.p1 === S.me.uid ? m.p2 : m.p1 }), 500);
+  if (m && !S.myReviews.get(matchId)) setTimeout(() => openReview({ kind: 'match', id: matchId, other: opponentsOf(m, S.me.uid)[0] }), 500);
 }
 async function matchTx(id, mutate) {
   const ref = col('matches').doc(id);
@@ -199,7 +199,7 @@ Object.assign(ACT, {
       const r = await matchTx(el.dataset.id, s => scorePoint(s, Number(el.dataset.p)));
       if (r && r.after.finished) {
         toast('Game, set and match! Sent to your opponent to confirm.', 'ok');
-        const md = r.data; setTimeout(() => openReview({ kind: 'match', id: el.dataset.id, other: md.p1 === S.me.uid ? md.p2 : md.p1 }), 900);
+        const md = r.data; setTimeout(() => openReview({ kind: 'match', id: el.dataset.id, other: opponentsOf(md, S.me.uid)[0] }), 900);
       }
     } catch (e) { toast(friendlyError(e), 'error'); }
   },
@@ -296,7 +296,7 @@ function mountChatView(el, chatId) {
     const other = playerById(otherId) || { uid: otherId, name: '…' };
     return '<button class="icon-btn icon-btn--flat chatv__back" data-act="nav" data-to="#/chats" aria-label="Back">' + ico('back') + '</button>' +
       '<div class="row-flex grow" data-act="nav" data-to="#/player/' + otherId + '" style="cursor:pointer">' + avatarHTML(other, 'sm') +
-      '<div class="grow"><b>' + esc(other.name) + '</b><div class="muted small">' + (isAvailable(otherId) ? '<span class="dot dot--on"></span>Available now' : 'NTRP ' + esc(other.level || '—')) + '</div></div></div>' +
+      '<div class="grow"><b>' + esc(other.name) + '</b><div class="muted small">' + (isAvailable(otherId) ? '<span class="dot dot--on"></span>Available now' : lvlTag() + ' ' + esc(other.level || '—')) + '</div></div></div>' +
       (typeof activeMeetWith === 'function' && activeMeetWith(otherId) ? '<button class="icon-btn icon-btn--route" data-act="nav" data-to="#/meet/' + activeMeetWith(otherId).id + '" title="Live route" aria-label="Live route">' + ico('nav') + '</button>' : '') +
       '<button class="icon-btn" data-act="invite" data-id="' + otherId + '" title="Invite to play" aria-label="Invite to play">' + ico('send') + '</button>' +
       '<button class="icon-btn" data-act="start-match" data-opp="' + otherId + '" title="Score a match" aria-label="Score a match">' + ico('live') + '</button>';
@@ -361,7 +361,8 @@ const RK = { list: 'general', q: '', region: 'All', level: 'All', club: null };
 function mountRankings(el) {
   const draw = () => {
     const regions = ['All'].concat(Array.from(new Set(Array.from(S.players.values()).map(p => p.region).filter(Boolean))).sort());
-    const levels = ['All', '≤3.0', '3.5', '4.0', '4.5', '5.0+'];
+    const levels = typeof curSport === 'function' && curSport() === 'padel' ? ['All', '≤2.0', '2.5', '3.0', '3.5', '4.0+'] : ['All', '≤3.0', '3.5', '4.0', '4.5', '5.0+'];
+    if (!levels.includes(RK.level)) RK.level = 'All';
     const myClubs = communitiesOf(S.me.uid);
     if (RK.list === 'club' && !myClubs.length) RK.list = 'general';
     const club = RK.list === 'club' ? (myClubs.find(c => c.id === RK.club) || myClubs[0]) : null;
@@ -371,7 +372,7 @@ function mountRankings(el) {
       : generalRanking();
     const fullOrder = list.map(p => p.uid);
     if (RK.region !== 'All') list = list.filter(p => p.region === RK.region);
-    if (RK.level !== 'All') list = list.filter(p => { const l = parseFloat(p.level); return RK.level === '≤3.0' ? l <= 3 : RK.level === '5.0+' ? l >= 5 : String(p.level) === RK.level; });
+    if (RK.level !== 'All') list = list.filter(p => { const l = parseFloat(p.level), x = parseFloat(RK.level.replace(/[≤+]/g, '')); return RK.level[0] === '≤' ? l <= x : RK.level.endsWith('+') ? l >= x : l === x; });
     if (RK.q) list = list.filter(p => p.name.toLowerCase().includes(RK.q.toLowerCase()));
     const myRank = fullOrder.indexOf(S.me.uid) + 1;
     el.innerHTML = '<div class="page">' + pageHead('Rankings') +
@@ -384,14 +385,14 @@ function mountRankings(el) {
       (RK.list === 'national' ? '<div class="notice">The national team is managed by RUBIX admins.</div>' : '') +
       '<div class="search">' + ico('search') + '<input id="rkq" placeholder="Search players…" value="' + esc(RK.q) + '"></div>' +
       '<div class="chips-scroll">' + regions.map(r => '<button class="chip ' + (RK.region === r ? 'is-on' : '') + '" data-act="rk-region" data-v="' + esc(r) + '">' + esc(r === 'All' ? 'All regions' : r) + '</button>').join('') + '</div>' +
-      '<div class="chips-scroll">' + levels.map(l => '<button class="chip ' + (RK.level === l ? 'is-on' : '') + '" data-act="rk-level" data-v="' + l + '">' + (l === 'All' ? 'Any level' : 'NTRP ' + l) + '</button>').join('') + '</div>' +
+      '<div class="chips-scroll">' + levels.map(l => '<button class="chip ' + (RK.level === l ? 'is-on' : '') + '" data-act="rk-level" data-v="' + l + '">' + (l === 'All' ? 'Any level' : lvlTag() + ' ' + l) + '</button>').join('') + '</div>' +
       '<div class="card">' + (list.length ? list.map(p => {
         const rank = RK.list === 'national' ? (p.rankN || '—') : fullOrder.indexOf(p.uid) + 1;
         const prev = S.ratings.weekAgoRank.get(p.uid), move = RK.list === 'general' && prev ? prev - rank : 0;
         const st = statsOf(p.uid);
         return '<div class="rankrow ' + (p.uid === S.me.uid ? 'is-me' : '') + '" data-act="nav" data-to="#/player/' + p.uid + '">' +
           '<div class="rankrow__n ' + (rank <= 3 ? 'is-top' : '') + '">' + rank + '</div>' + avatarHTML(p, 'sm') +
-          '<div class="rankrow__info"><div class="rankrow__name">' + esc(p.name) + '</div><div class="rankrow__meta">' + esc(p.region || '') + ' · NTRP ' + esc(p.level) + ' · ' + st.wins + '-' + st.losses + '</div></div>' +
+          '<div class="rankrow__info"><div class="rankrow__name">' + esc(p.name) + '</div><div class="rankrow__meta">' + esc(p.region || '') + ' · ' + lvlTag() + ' ' + esc(p.level) + ' · ' + st.wins + '-' + st.losses + '</div></div>' +
           '<div class="rankrow__pts"><b>' + ratingOf(p.uid) + '</b>' + (move ? '<span class="' + (move > 0 ? 'up' : 'down') + '">' + (move > 0 ? '▲' : '▼') + Math.abs(move) + '</span>' : '<span class="muted">–</span>') + '</div></div>';
       }).join('') : emptyCard('trophy', RK.list === 'national' ? 'No national team players yet' : 'No players match', '')) + '</div>' +
     '</div>';
@@ -547,7 +548,7 @@ function mountProfile(el, params) {
     const isMe = uid === S.me.uid;
     const st = statsOf(uid), pct = st.played ? Math.round(st.wins / st.played * 100) : 0;
     const rank = generalRanking().findIndex(x => x.uid === uid) + 1;
-    const history = S.matches.filter(m => (m.p1 === uid || m.p2 === uid) && ['verified', 'awaiting_confirm', 'live'].includes(m.status)).slice(0, 15);
+    const history = S.matches.filter(m => inMatch(m, uid) && ['verified', 'awaiting_confirm', 'live'].includes(m.status)).slice(0, 15);
     const blockedByMe = (S.me.blocked || []).includes(uid);
     const hero = '<div class="hero">' +
       '<div class="hero__cover" style="' + (p.cover ? 'background-image:url(' + esc(p.cover) + ')' : '') + '"></div>' +
@@ -557,7 +558,7 @@ function mountProfile(el, params) {
         (p.handle ? '<h1 class="hero__name">@' + esc(p.handle) + '</h1><div class="hero__real">' + esc(p.name) + (p.prevHandle && toMs(p.prevHandleUntil) > nowMs() ? ' · <em>previously @' + esc(p.prevHandle) + '</em>' : '') + '</div>' : '<h1 class="hero__name">' + esc(p.name) + '</h1>') +
         '<div class="hero__loc">' + ico('pin', 'ico--xs') + ' ' + esc(p.city || '—') + ' · ' + esc(p.region || '') + (isAvailable(uid) && !isMe ? ' · <span class="dot dot--on"></span>Available' + (distanceTo(uid) != null ? ' ' + fmtKm(distanceTo(uid)) : '') : '') + '</div>' +
         '<div class="hero__id">' + ico('qr', 'ico--xs') + ' ' + memberNo(uid) + ' · RUBIX member since ' + (toMs(p.createdAt) ? new Date(toMs(p.createdAt)).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }) : '—') + '</div>' +
-        '<div class="badges">' + '<span class="badge badge--green">NTRP ' + esc(p.level) + '</span>' +
+        '<div class="badges">' + '<span class="badge badge--green">' + lvlTag() + ' ' + esc(p.level) + '</span>' +
           (isCoach(uid) ? '<span class="badge badge--green">' + ico('whistle', 'ico--xs') + ' Coach' + (coachOf(uid).rate ? ' · ' + money(coachOf(uid).rate) + '/hr' : '') + '</span>' : '') +
           (isVendor(uid) ? '<span class="badge badge--glass" data-act="nav" data-to="#/seller/' + uid + '" style="cursor:pointer">' + ico('store', 'ico--xs') + ' ' + esc(vendorOf(uid).businessName) + '</span>' : '') +
           (p.isNational ? '<span class="badge badge--gold">' + ico('crown', 'ico--xs') + ' National #' + (p.rankN || '') + '</span>' : '') +
@@ -596,8 +597,9 @@ function mountProfile(el, params) {
 }
 /* head-to-head between me and another player (verified matches only) */
 function headToHead(a, b) {
-  const ms = S.matches.filter(m => m.status === 'verified' && m.winner != null && [m.p1, m.p2].includes(a) && [m.p1, m.p2].includes(b));
-  const aw = ms.filter(m => (m.winner === 0 ? m.p1 : m.p2) === a).length;
+  // head to head means on opposite sides (partners in doubles don't count)
+  const ms = S.matches.filter(m => m.status === 'verified' && m.winner != null && sideOf(m, a) >= 0 && sideOf(m, b) >= 0 && sideOf(m, a) !== sideOf(m, b));
+  const aw = ms.filter(m => m.winner === sideOf(m, a)).length;
   return { played: ms.length, a: aw, b: ms.length - aw, last: ms.sort((x, y) => toMs(y.finishedAt || y.createdAt) - toMs(x.finishedAt || x.createdAt))[0] || null };
 }
 function headToHeadHTML(uid) {
@@ -608,7 +610,8 @@ function headToHeadHTML(uid) {
     (h.last ? '<small>Last: ' + scoreLine(h.last, S.me.uid) + '</small>' : '') + '</div><div class="h2h__side"><b>' + h.b + '</b><span>' + esc(firstName(p)) + '</span></div></div>';
 }
 function gameRow(m, uid) {
-  const isP1 = m.p1 === uid, opp = playerById(isP1 ? m.p2 : m.p1) || { name: isP1 ? m.p2Name : m.p1Name };
+  const isP1 = sideOf(m, uid) === 0, side = isP1 ? 1 : 0;
+  const opp = { name: isDoublesMatch(m) ? teamName(m, side) : pFor(m, teamOf(m, side)[0]).name };
   const won = m.winner != null && (m.winner === 0) === isP1;
   const res = m.status === 'live' ? '<div class="game__res game__res--live">●</div>' : m.status !== 'verified' ? '<div class="game__res game__res--pend">?</div>' : '<div class="game__res game__res--' + (won ? 'w' : 'l') + '">' + (won ? 'W' : 'L') + '</div>';
   const d = S.ratings.delta.get(m.id);
@@ -624,7 +627,7 @@ function meMenuHTML() {
     row('search', 'Find players', 'Search by @username, real name or RUBIX ID', 'data-act="nav" data-to="#/find"') +
     row('user', 'Username', S.me.handle ? '@' + esc(S.me.handle) + ' · change once every 30 days' : 'Choose your @username', 'data-act="nav" data-to="#/username"') +
     row('qr', 'My RUBIX ID', 'Your member card and QR code to share', 'data-act="nav" data-to="#/id"') +
-    row('bag', 'Shop', 'Buy tennis gear from verified vendors', 'data-act="nav" data-to="#/shop"') +
+    row('bag', 'Shop', 'Tennis, padel and pickleball gear from verified vendors', 'data-act="nav" data-to="#/shop"') +
     row('store', isVendor(S.me.uid) ? 'My shop' : (vendorOf(S.me.uid) || {}).status === 'pending' ? 'Vendor application' : 'Sell gear', isVendor(S.me.uid) ? 'Manage your listings' : 'Become a verified vendor', 'data-act="nav" data-to="#/sell"') +
     row('whistle', isCoach(S.me.uid) ? 'My coaching profile' : (coachOf(S.me.uid) || {}).status === 'pending' ? 'Coach application' : 'Become a coach', isCoach(S.me.uid) ? 'Your courts, rate and contact' : 'Get listed at your courts so players can book you', 'data-act="nav" data-to="#/coach"') +
     row('ball', typeof myHitterDocs === 'function' && myHitterDocs().length ? 'My hitter profile' : 'Become a hitter', typeof myHitterDocs === 'function' && myHitterDocs().length ? myHitterDocs().filter(hitterLive).length + ' of ' + myHitterDocs().length + ' courts live' : 'Get booked as a hitting partner at up to 3 courts', 'data-act="nav" data-to="#/hitter"') +
@@ -681,7 +684,7 @@ Object.assign(ACT, {
 
 /* ---------- Edit profile ---------- */
 function mountEdit(el) {
-  const p = S.me;
+  const p = S.meRaw || S.me; // the saved profile (tennis level), not the per-sport view
   const d = { name: p.name, city: p.city || '', region: p.region || 'Greater Accra', bio: p.bio || '', level: p.level, hand: p.hand, surface: p.surface, playstyle: (p.playstyle || []).slice(), interests: (p.interests || []).slice(), photo: p.photo || '', cover: p.cover || '' };
   const chips = (f, vals, multi) => '<div class="chips-wrap">' + vals.map(v => '<button type="button" class="fchip ' + ((multi ? d[f].includes(v) : d[f] === v) ? 'is-on' : '') + '" data-f="' + f + '" data-v="' + esc(v) + '" data-multi="' + (multi ? 1 : 0) + '">' + esc(v) + '</button>').join('') + '</div>';
   const draw = () => {
@@ -694,7 +697,8 @@ function mountEdit(el) {
       '<div class="form-row"><div><label class="label">City / area</label><input class="input" id="e-city" value="' + esc(d.city) + '"></div>' +
       '<div><label class="label">Region</label><select class="input" id="e-region">' + REGIONS.map(r => '<option ' + (d.region === r ? 'selected' : '') + '>' + r + '</option>').join('') + '</select></div></div>' +
       '<label class="label">Bio</label><textarea class="input" id="e-bio" rows="3" maxlength="240">' + esc(d.bio) + '</textarea>' +
-      '<label class="label">NTRP rating</label>' + chips('level', LEVELS) +
+      '<label class="label">Tennis level (NTRP)</label>' + chips('level', LEVELS) +
+      (typeof SPORT_IDS !== 'undefined' ? '<label class="label">Padel and pickleball</label><div class="sp-mine">' + ['padel', 'pickle'].map(s => { const on = sportsOf(p).includes(s), lv = levelIn(p, s); return '<button type="button" class="sp-mine__row" data-act="sport-level" data-s="' + s + '"><span class="sp-mine__court">' + sportCourtSVG(s) + '</span><span class="grow"><b>' + esc(SPORTS[s].name) + '</b><small>' + (on && lv !== '' ? 'Level ' + esc(String(lv)) + ' · ' + esc(sportLevelLabel(s, lv)) : 'Not playing yet · tap to add') + '</small></span>' + ico('chev') + '</button>'; }).join('') + '</div>' : '') +
       '<label class="label">Dominant hand</label>' + chips('hand', ['Right', 'Left']) +
       '<label class="label">Favourite surface</label>' + chips('surface', SURFACES) +
       '<label class="label">Playstyle</label>' + chips('playstyle', PLAYSTYLES, true) +
@@ -722,7 +726,7 @@ function mountEdit(el) {
       await busy(e.target.closest('#e-save'), async () => {
         try {
           await col('players').doc(S.me.uid).update({ ...d, nameLower: d.name.toLowerCase(), updatedAt: FV.serverTimestamp() });
-          if (S.available) col('presence').doc(S.me.uid).set({ name: d.name, level: d.level }, { merge: true }).catch(() => {});
+          if (S.available) col('presence').doc(S.me.uid).set({ name: d.name, level: typeof curSport === 'function' && curSport() !== 'tennis' ? S.me.level : d.level }, { merge: true }).catch(() => {});
           toast('Profile saved', 'ok'); navigate('#/me');
         } catch (err) { toast(friendlyError(err), 'error'); }
       });
@@ -854,7 +858,7 @@ function openCourtSubmit(pre) {
     try {
       const pics = photos.list();
       const thumb = pics.length ? await compressDataUrl(pics[0], 420, 0.7) : '';
-      const ref = await col('courts').add({ name, address: $('#cs-addr', m.el).value.trim(), lat: st.lat, lng: st.lng, surface: st.surface, thumb, photoCount: pics.length,
+      const ref = await col('courts').add({ sports: [(typeof curSport === 'function' ? curSport() : 'tennis')], name, address: $('#cs-addr', m.el).value.trim(), lat: st.lat, lng: st.lng, surface: st.surface, thumb, photoCount: pics.length,
         courtCount: parseInt($('#cs-count', m.el).value, 10) || 1, hours: $('#cs-hours', m.el).value.trim(), lights: $('#cs-lights', m.el).checked,
         notes: $('#cs-notes', m.el).value.trim(), status: S.isAdmin ? 'approved' : 'pending', submittedBy: S.me.uid, createdAt: FV.serverTimestamp(),
         ...(S.isAdmin ? readCourtContact(m.el) : {}) });

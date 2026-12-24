@@ -33,6 +33,13 @@ function mountCoach(el) {
   const draw = () => {
     const c = coachOf(S.me.uid);
     const status = c ? c.status : 'none';
+    // a coach of another sport can add this sport to their coaching in one tap
+    const other = !c && S.raw && S.raw.coaches.get(S.me.uid);
+    if (other && other.status === 'approved' && typeof SP === 'function') {
+      el.innerHTML = '<div class="page page--narrow">' + pageHead('Coaching', { back: true }) + '<div class="status-card status-card--ok">' + ico('whistle', 'ico--lg') + '<b>You coach ' + esc(courtSportsOf(other).map(x => SP(x).name).join(' & ')) + ' on RUBIX</b><span>Add ' + esc(SP().name) + ' and players in ' + esc(SP().brand) + ' will see you too.</span></div>' +
+        '<button class="btn btn--dark btn--block btn--lg mt" data-act="coach-add-sport">Also coach ' + esc(SP().name.toLowerCase()) + '</button></div>';
+      return;
+    }
     const banner = status === 'approved' ? '<div class="status-card status-card--ok">' + ico('whistle', 'ico--lg') + '<b>You\'re a verified RUBIX coach</b><span>Players see you on the courts you picked — online or offline — and can message you to book or pair up.</span></div>'
       : status === 'pending' ? '<div class="status-card">' + ico('clock', 'ico--lg') + '<b>Application under review</b><span>An admin will check it shortly. You\'ll get a message in Chats.</span></div>'
       : status === 'suspended' ? '<div class="status-card">' + ico('lock', 'ico--lg') + '<b>Your coach listing is paused</b><span>Contact a RUBIX admin to reopen it.</span></div>'
@@ -57,7 +64,7 @@ function mountCoach(el) {
       const ok = $('#co-ok');
       if (ok && !ok.checked) return toast('Please confirm your details.', 'error');
       try {
-        if (status === 'none' || status === 'rejected') await col('coaches').doc(S.me.uid).set({ uid: S.me.uid, ...d, status: 'pending', rejectReason: '', submittedAt: FV.serverTimestamp(), updatedAt: FV.serverTimestamp() });
+        if (status === 'none' || status === 'rejected') await col('coaches').doc(S.me.uid).set({ uid: S.me.uid, ...d, sports: [(typeof curSport === 'function' ? curSport() : 'tennis')], status: 'pending', rejectReason: '', submittedAt: FV.serverTimestamp(), updatedAt: FV.serverTimestamp() });
         else await col('coaches').doc(S.me.uid).update({ ...d, updatedAt: FV.serverTimestamp() });
         toast(status === 'approved' ? 'Coaching profile saved' : 'Application sent — an admin will review it', 'ok');
       } catch (err) { toast(friendlyError(err), 'error'); }
@@ -140,4 +147,10 @@ Object.assign(ACT, {
       toast('Removed ' + n + ' old item' + (n === 1 ? '' : 's'), 'ok'); logAdmin('cleanup', 'data', '', n + ' items'); if (typeof AD !== 'undefined') { AD.cleanupCount = null; renderRoute(); }
     } catch (e) { toast(friendlyError(e), 'error'); }
   })
+});
+
+/* v8.1: an approved coach of one sport adds another sport */
+ACT['coach-add-sport'] = (el) => busy(el, async () => {
+  try { await col('coaches').doc(S.me.uid).update({ sports: FV.arrayUnion(curSport()), updatedAt: FV.serverTimestamp() }); toast('You now coach ' + SP().name.toLowerCase() + ' on RUBIX', 'ok'); }
+  catch (e) { toast(friendlyError(e), 'error'); }
 });

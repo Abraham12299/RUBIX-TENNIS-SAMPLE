@@ -206,7 +206,7 @@ function clubAboutHTML(c, events) {
       memberRowHTML(c, head) + assistants.map(p => memberRowHTML(c, p)).join('') + '</div>' +
     (ladder.length ? '<div class="sec">Community ladder <small><button class="link" data-act="club-ladder" data-id="' + c.id + '">Full ladder</button></small></div><div class="card">' + ladder.map((p, i) =>
         '<div class="rankrow" data-act="nav" data-to="#/player/' + p.uid + '"><div class="rankrow__n ' + (i < 3 ? 'is-top' : '') + '">' + (i + 1) + '</div>' + avatarHTML(p, 'sm') +
-        '<div class="rankrow__info"><div class="rankrow__name">' + esc(p.name) + '</div><div class="rankrow__meta">NTRP ' + esc(p.level) + ' · ' + statsOf(p.uid).wins + '-' + statsOf(p.uid).losses + '</div></div><div class="rankrow__pts"><b>' + ratingOf(p.uid) + '</b></div></div>').join('') + '</div>' : '') +
+        '<div class="rankrow__info"><div class="rankrow__name">' + esc(p.name) + '</div><div class="rankrow__meta">' + lvlTag() + ' ' + esc(p.level) + ' · ' + statsOf(p.uid).wins + '-' + statsOf(p.uid).losses + '</div></div><div class="rankrow__pts"><b>' + ratingOf(p.uid) + '</b></div></div>').join('') + '</div>' : '') +
     '<div class="sec">Recent results in the community</div>' +
     (recent.length ? recent.map(m => {
       const w = playerById(m.winner === 0 ? m.p1 : m.p2) || { name: m.winner === 0 ? m.p1Name : m.p2Name }, l = playerById(m.winner === 0 ? m.p2 : m.p1) || { name: m.winner === 0 ? m.p2Name : m.p1Name };
@@ -330,7 +330,7 @@ function openClubForm(c) {
       if (c.id) await col('communities').doc(c.id).update(c.status === 'approved' ? d : { ...d, status: 'pending' });
       else {
         if (S.communities.some(x => x.headId === S.me.uid && x.status === 'pending')) return toast('You already have a community waiting for approval.', 'error');
-        const ref = await col('communities').add({ ...d, headId: S.me.uid, assistants: [], memberIds: [S.me.uid], schedule: [], status: 'pending', createdAt: FV.serverTimestamp() });
+        const ref = await col('communities').add({ ...d, sport: (typeof curSport === 'function' ? curSport() : 'tennis'), headId: S.me.uid, assistants: [], memberIds: [S.me.uid], schedule: [], status: 'pending', createdAt: FV.serverTimestamp() });
         navigate('#/club/' + ref.id);
       }
       m.close(); toast(c.id && c.status === 'approved' ? 'Saved' : 'Sent — an admin will review it', 'ok');
@@ -417,7 +417,7 @@ Object.assign(ACT, {
       return;
     }
     const m = openSheet('<h3 class="sheet-title">Ask to join ' + esc(c.name) + '</h3><p class="sheet-sub">The Head or an assistant approves new members.</p>' +
-      '<label class="label">Note (optional)</label><input class="input" id="jr-note" maxlength="140" placeholder="e.g. I play Saturdays at Legon, NTRP ' + esc(S.me.level) + '">' +
+      '<label class="label">Note (optional)</label><input class="input" id="jr-note" maxlength="140" placeholder="e.g. I play Saturdays at Legon, level ' + esc(S.me.level) + '">' +
       '<button class="btn btn--dark btn--block btn--lg mt" id="jr-go">Send request</button>');
     $('#jr-go', m.el).onclick = (e) => busy(e.currentTarget, async () => {
       try {

@@ -127,7 +127,7 @@ function mountFindPlayers(el) {
       all.filter(p => [p.handle, p.name, p.prevHandle, memberNo(p.uid), memberNo(p.uid).replace(/-/g, '')].some(x => String(x || '').toLowerCase().includes(q.replace(/^rbx/, 'rbx'))))
         .sort((a, b) => ((b.handle || '').startsWith(q) ? 1 : 0) - ((a.handle || '').startsWith(q) ? 1 : 0)).slice(0, 60);
     $('#fp-list', el).innerHTML = list.length ? list.map(p => '<button class="x8-item" data-act="nav" data-to="#/player/' + p.uid + '">' + avatarHTML(p, 'md') +
-      '<span class="grow">' + nameHTML(p, { prev: true }) + '<small class="x8-sub">' + esc([p.city, 'NTRP ' + (p.level || '—')].filter(Boolean).join(' · ')) + '</small></span><span class="x8-pill x8-pill--soft">' + memberNo(p.uid) + '</span></button>').join('')
+      '<span class="grow">' + nameHTML(p, { prev: true }) + '<small class="x8-sub">' + esc([p.city, lvlTag() + ' ' + (p.level || '—')].filter(Boolean).join(' · ')) + '</small></span><span class="x8-pill x8-pill--soft">' + memberNo(p.uid) + '</span></button>').join('')
       : '<div class="x8-empty">' + ico('search', 'ico--lg') + '<b>No players found</b><span>Try their @username, real name or RUBIX ID.</span></div>';
   };
   const inp = $('#fp-q', el);

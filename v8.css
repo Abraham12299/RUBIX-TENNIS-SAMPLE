@@ -394,3 +394,145 @@ html, body { overflow-x: clip; max-width: 100%; }
 .flyer-prev img { width: 100%; max-height: 260px; object-fit: contain; background: #000; border-radius: 12px; display: block; }
 .flyer-prev .icon-btn { position: absolute; top: 6px; right: 6px; background: rgba(255,255,255,.9); }
 .board-form .row-flex { flex-wrap: wrap; gap: 8px; }
+
+/* v8.1: Discover panel sizes in pixels (set from the screen once), with the old sizes as a fallback */
+.discover.sheet-half { --sheet-h: var(--sh-half, 52vh); }
+.discover.sheet-full { --sheet-h: var(--sh-full, calc(100% - 70px)); }
+.panel__body { overscroll-behavior: contain; }
+.discover, #panel { overflow: hidden; }
+.panel__grab { min-height: 34px; touch-action: none; }
+
+/* =====================================================================
+   v8.1 — Tennis, Padel and Pickleball
+   ===================================================================== */
+:root { --sp-tennis: #C0582F; --sp-padel: #1D5FA8; --sp-pickle: #2E7D5B; }
+
+/* brand chip with the sport name: tap to switch sport */
+.brand-sport { border: 0; cursor: pointer; font: inherit; display: inline-flex; align-items: center; gap: 6px; }
+.brand-sport b { font-weight: 900; color: var(--navy); }
+[data-theme="dark"] .brand-sport b { color: var(--green); }
+.brand-sport .ico { width: 14px; height: 14px; opacity: .7; }
+html[data-sport="padel"] .brand-sport b { color: var(--sp-padel); }
+html[data-sport="pickle"] .brand-sport b { color: var(--sp-pickle); }
+[data-theme="dark"] html[data-sport] .brand-sport b, html[data-theme="dark"][data-sport] .brand-sport b { color: var(--green); }
+
+/* the front page */
+body.route-sports #topnav, body.route-sports #tabbar { display: none !important; }
+body.route-sports #view { padding: 0 !important; }
+.sp-page { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; max-width: 560px; margin: 0 auto; padding: calc(22px + env(safe-area-inset-top)) 18px calc(14px + env(safe-area-inset-bottom)); }
+.sp-head { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; }
+.sp-logo { width: 54px; height: 54px; border-radius: 16px; box-shadow: var(--x-shadow); }
+.sp-hello { color: var(--x-mute); font-weight: 600; }
+.sp-head h1 { margin: 2px 0 0; font-size: 25px; line-height: 1.15; font-weight: 800; color: var(--x-ink); }
+.sp-cards { display: grid; gap: 12px; }
+.sp-card { display: flex; align-items: center; gap: 14px; width: 100%; padding: 12px 14px 12px 12px; border-radius: 20px; border: 1.5px solid var(--x-line); background: var(--x-card); box-shadow: var(--x-shadow); text-align: left; font: inherit; color: var(--x-ink); cursor: pointer; transition: transform .12s, border-color .15s; }
+.sp-card:active { transform: scale(.985); }
+.sp-card.is-last { border-color: var(--navy); }
+.sp-card__court { flex: none; width: 62px; height: 92px; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 12px rgba(0,0,0,.15); transform: rotate(-6deg); }
+.sp-card__court svg { width: 100%; height: 100%; display: block; }
+.sp-card__txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.sp-card__txt b { font-family: 'Manrope', 'Inter', sans-serif; font-weight: 900; font-size: 19px; letter-spacing: .01em; }
+.sp-card--tennis b { color: var(--sp-tennis); } .sp-card--padel b { color: var(--sp-padel); } .sp-card--pickle b { color: var(--sp-pickle); }
+[data-theme="dark"] .sp-card__txt b { color: var(--x-ink); }
+.sp-card__txt small { color: var(--x-mute); font-size: 13px; line-height: 1.35; }
+.sp-card__meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.sp-card__meta em, .sp-card__meta i { font-style: normal; font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: var(--x-soft); color: var(--x-ink); display: inline-flex; align-items: center; gap: 5px; }
+.sp-card__meta em.is-new { background: var(--green); color: #0B3D2E; }
+.sp-note { text-align: center; color: var(--x-mute); font-size: 13px; margin: 16px 0 0; }
+.sp-foot { margin-top: auto; padding-top: 26px; display: flex; justify-content: center; align-items: center; gap: 7px; flex-wrap: wrap; font-size: 11.5px; letter-spacing: .04em; color: var(--x-mute); opacity: .55; text-align: center; }
+.sp-foot span:first-child { font-weight: 800; letter-spacing: .12em; }
+
+/* level picker */
+.sp-lvl { display: flex; gap: 14px; align-items: center; }
+.sp-lvl__court { flex: none; width: 46px; height: 70px; border-radius: 10px; overflow: hidden; transform: rotate(-6deg); }
+.sp-lvl__court svg, .sp-row__court svg, .sp-mine__court svg, .sp-mini svg, .asp-card__court svg { width: 100%; height: 100%; display: block; }
+.sp-lvl__val { display: flex; align-items: baseline; gap: 10px; margin: 16px 0 6px; }
+.sp-lvl__val b { font-size: 40px; font-weight: 900; color: var(--x-ink); font-variant-numeric: tabular-nums; }
+.sp-lvl__val span { color: var(--x-mute); font-weight: 700; }
+.sp-range { width: 100%; accent-color: var(--navy); height: 32px; }
+.sp-range__ends { display: flex; justify-content: space-between; font-size: 11px; color: var(--x-mute); }
+.sp-help { display: grid; gap: 6px; margin-top: 12px; }
+.sp-help div { display: flex; gap: 10px; font-size: 13px; padding: 8px 10px; border-radius: 10px; background: var(--x-soft); }
+.sp-help b { flex: none; width: 62px; }
+.sp-help span { color: var(--x-mute); }
+
+/* sport switcher sheet, edit profile rows, notification switches */
+.sp-switch { display: grid; gap: 8px; }
+.sp-row, .sp-mine__row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; border-radius: 14px; border: 1.5px solid var(--x-line); background: var(--x-card); font: inherit; color: var(--x-ink); text-align: left; cursor: pointer; }
+.sp-row.is-on { border-color: var(--navy); background: var(--x-mint); }
+.sp-row b, .sp-mine__row b { display: block; }
+.sp-row small, .sp-mine__row small { color: var(--x-mute); font-size: 12px; }
+.sp-row__court, .sp-mine__court { flex: none; width: 30px; height: 46px; border-radius: 7px; overflow: hidden; }
+.sp-mine { display: grid; gap: 8px; }
+.sp-mini { flex: none; width: 22px; height: 34px; border-radius: 5px; overflow: hidden; }
+
+/* score a match: singles/doubles slots and toggles */
+.sm-slots { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; margin: 12px 0 8px; }
+.sm-slot { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 8px 10px; border-radius: 12px; border: 1.5px dashed var(--x-line); background: var(--x-card); font: inherit; color: var(--x-ink); cursor: pointer; min-width: 0; }
+.sm-slot small { font-size: 11px; color: var(--x-mute); font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+.sm-slot b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-slot.is-on { border-style: solid; border-color: var(--navy); background: var(--x-mint); }
+.sm-tog { display: flex; gap: 10px; align-items: flex-start; margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: var(--x-soft); cursor: pointer; }
+.sm-tog input { width: 20px; height: 20px; margin-top: 2px; accent-color: var(--navy); flex: none; }
+.sm-tog small { display: block; color: var(--x-mute); font-size: 12px; }
+
+/* doubles on the scoreboard */
+.av-pair { display: inline-flex; flex: none; }
+.av-pair > * + * { margin-left: -10px; box-shadow: 0 0 0 2px var(--card, #fff); }
+.sb__call { font-size: 13px; color: var(--muted, #5D6B64); padding: 4px 0 0; }
+.sb__call b { font-variant-numeric: tabular-nums; color: var(--ink, #11221B); font-size: 15px; margin-left: 4px; }
+.sb--big .sb__call { color: rgba(255,255,255,.7); }
+.sb--big .sb__call b { color: #D6F15A; font-size: 17px; letter-spacing: .5px; }
+.sb__pair { display: flex; flex-direction: column; min-width: 0; line-height: 1.15; }
+.sb__pair span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb--big .sb__name--pair { font-size: 16px; }
+.sb__sport { font-size: 11px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; padding: 2px 8px; border-radius: 999px; background: var(--x-soft); margin-right: 6px; }
+.sb__set.is-stb { font-size: .85em; opacity: .9; }
+.sb__set.is-stb::before { content: '['; } .sb__set.is-stb::after { content: ']'; }
+
+/* admin: which sport are you running? */
+.asp-page { max-width: 640px; margin: 0 auto; padding: 22px 16px 40px; }
+.asp-head { display: flex; gap: 14px; align-items: center; margin-bottom: 18px; }
+.asp-head img { width: 50px; height: 50px; border-radius: 14px; }
+.asp-head small { font-weight: 800; letter-spacing: .12em; color: var(--x-mute); font-size: 11px; }
+.asp-head h1 { margin: 2px 0 0; font-size: 24px; font-weight: 800; }
+.asp-cards { display: grid; gap: 12px; }
+.asp-card { display: flex; align-items: center; gap: 14px; width: 100%; padding: 12px 14px; border-radius: 18px; border: 1.5px solid var(--x-line); background: var(--x-card); font: inherit; color: var(--x-ink); text-align: left; cursor: pointer; box-shadow: var(--x-shadow); }
+.asp-card:hover { border-color: var(--navy); }
+.asp-card__court { flex: none; width: 48px; height: 72px; border-radius: 10px; overflow: hidden; }
+.asp-card b { font-size: 17px; font-weight: 900; display: block; }
+.asp-card small { color: var(--x-mute); font-size: 12.5px; display: block; margin: 2px 0 6px; }
+.asp-card__stats { display: flex; flex-wrap: wrap; gap: 6px; }
+.asp-card__stats i { font-style: normal; font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: var(--x-soft); }
+.asp-card__stats i.is-hot { background: var(--green); color: #0B3D2E; }
+.asp-card__stats i.is-red { background: var(--x-red-soft); color: var(--x-red); }
+.adm-sportbtn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--a-line, #E3E6DC); background: transparent; color: inherit; font: inherit; font-size: 12px; font-weight: 700; padding: 6px 10px; border-radius: 999px; cursor: pointer; margin: 6px 12px; }
+.adm-sportbtn .ico { width: 14px; height: 14px; }
+
+/* v8.1 chats: view-once photos and edited messages */
+.msg__edited { font-style: normal; opacity: .75; margin-right: 6px; }
+.msg__once { display: flex; align-items: center; gap: 10px; padding: 4px 2px; min-width: 150px; background: none; border: 0; font: inherit; color: inherit; text-align: left; cursor: default; }
+.msg__once.is-new { cursor: pointer; }
+.msg__once b { display: block; font-size: 15px; }
+.msg__once small { display: block; font-size: 12px; opacity: .7; }
+.x8-once-ic { flex: none; width: 26px; height: 26px; border-radius: 50%; border: 2px dashed currentColor; display: inline-grid; place-items: center; font-weight: 800; font-size: 12px; color: #1F6B4A; }
+.msg__once.is-new .x8-once-ic { border-style: solid; background: #D6F15A; color: #11221B; border-color: #11221B; }
+.x8-once-ic.is-done { opacity: .5; color: inherit; }
+.x8-pill .x8-once-ic { width: 18px; height: 18px; font-size: 10px; border-width: 1.5px; margin-right: 4px; vertical-align: middle; color: inherit; }
+.x8-switchrow .x8-once-ic { margin-right: 10px; }
+.x8-viewer--once img { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; pointer-events: none; }
+.x8-viewer__top, .x8-viewer__top b, .x8-viewer__top .x8-sub, .x8-viewer__top small { color: #fff; }
+
+/* v8.1 shop: sport marks on products */
+.spm { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; font: 800 10px/1 inherit; letter-spacing: .3px; color: #fff; background: var(--sp-tennis); box-shadow: 0 0 0 1.5px rgba(255,255,255,.9); }
+.spm--padel { background: var(--sp-padel); } .spm--pickle { background: var(--sp-pickle); }
+.spm--all { background: linear-gradient(90deg, var(--sp-tennis), var(--sp-padel), var(--sp-pickle)); }
+.spm--big { height: 24px; padding: 0 10px; font-size: 12px; box-shadow: none; }
+.lcard__img { position: relative; }
+.lcard__sp { position: absolute; right: 6px; bottom: 6px; display: flex; gap: 3px; filter: drop-shadow(0 1px 2px rgba(0,0,0,.35)); }
+.badges .spm + .spm { margin-left: -2px; }
+.shop-sports { margin-bottom: 10px; overflow-x: auto; scrollbar-width: none; }
+.shop-sports .seg__b { white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; }
+.shop-sports .seg__b small { opacity: .6; font-weight: 700; }
+.shop-sports .spm { min-width: 18px; height: 18px; font-size: 9px; box-shadow: none; }
+.fchip .spm { min-width: 18px; height: 18px; font-size: 9px; box-shadow: none; margin-right: 2px; }

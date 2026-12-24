@@ -63,7 +63,7 @@ function personCard(uid, label, extra) {
   const p = playerById(uid) || { uid, name: 'Unknown player' };
   return '<div class="adm-person"' + (p.uid ? ' ' + nav('#/admin/players/' + p.uid) : '') + '>' + avatarHTML(p, 'sm') +
     '<div class="grow">' + (label ? '<span class="adm-person__l">' + esc(label) + '</span>' : '') + '<b>' + esc(p.name) + '</b>' +
-    '<span class="adm-person__s">' + esc([p.city, p.level ? 'NTRP ' + p.level : ''].filter(Boolean).join(' · ')) + '</span></div>' + (extra || '') + '</div>';
+    '<span class="adm-person__s">' + esc([p.city, p.level ? lvlTag() + ' ' + p.level : ''].filter(Boolean).join(' · ')) + '</span></div>' + (extra || '') + '</div>';
 }
 function factGrid(rows) { return '<div class="adm-facts">' + rows.filter(r => r && r[1] !== '' && r[1] != null).map(([k, v]) => '<div class="adm-fact"><span>' + esc(k) + '</span><b>' + esc(v) + '</b></div>').join('') + '</div>'; }
 function itemCard(o) {
@@ -94,6 +94,8 @@ function mountAdmin(el, p) {
   p = p || {};
   if (!S.isAdmin) { el.innerHTML = '<div class="page">' + pageHead('Admin', { back: true }) + emptyCard('lock', 'Admins only', '') + '</div>'; return; }
   admStart();
+  // v8.1: choose which sport to run first (Tennis, Padel, Pickleball or all sports)
+  if (!AD.sportChosen && typeof SPORT_IDS !== 'undefined') return mountAdminSportPick(el);
   let sec = p.sec || (admWide() ? 'overview' : 'home');
   if (sec !== 'home' && !ADM_NAV.some(n => n.id === sec)) sec = 'overview';
   const id = p.id || '';
@@ -127,11 +129,11 @@ function mountAdmin(el, p) {
 function admShellHTML(sec, id, view) {
   const wide = admWide();
   const side = '<aside class="adm-side">' +
-    '<div class="adm-brand" ' + nav('#/admin') + '><img src="logo-sm.png" alt=""><span>RUBIX TENNIS</span><em>Admin</em></div>' +
+    '<div class="adm-brand" ' + nav('#/admin') + '><img src="logo-sm.png" alt=""><span>' + esc(admSportName()) + '</span><em>Admin</em></div>' + admSportSwitchHTML() +
     '<nav class="adm-nav">' + ADM_NAV.map(n => { const c = n.badge ? n.badge() : 0; return '<button class="adm-nav__a' + (sec === n.id ? ' is-on' : '') + '" ' + nav('#/admin/' + n.id) + '>' + ico(n.icon) + '<span>' + n.label + '</span>' + (c ? '<em class="adm-count">' + (c > 99 ? '99+' : c) + '</em>' : '') + '</button>'; }).join('') + '</nav>' +
     '<button class="adm-back" ' + nav('#/discover') + '>' + ico('arrowLeft') + ' Back to RUBIX</button></aside>';
   const backTo = id ? '#/admin/' + sec : '#/admin';
-  const top = '<div class="adm-top">' + (sec === 'home' ? '<div class="adm-brand adm-brand--top"><img src="logo-sm.png" alt=""><span>RUBIX TENNIS</span><em>Admin</em></div>'
+  const top = '<div class="adm-top">' + (sec === 'home' ? '<div class="adm-brand adm-brand--top"><img src="logo-sm.png" alt=""><span>' + esc(admSportName()) + '</span><em>Admin</em></div>' + admSportSwitchHTML()
     : '<button class="adm-iconbtn" ' + nav(backTo) + ' aria-label="Back">' + ico('arrowLeft') + '</button><b class="adm-top__t">' + esc(view.title) + '</b><em class="adm-pill adm-pill--mint">Admin</em>') +
     '<div class="grow"></div><button class="adm-backpill" ' + nav('#/discover') + '>' + ico('arrowLeft') + ' Back to RUBIX</button></div>';
   const head = '<div class="adm-head"><div class="grow"><h1>' + esc(view.title) + (view.pill ? ' ' + view.pill : '') + '</h1>' + (view.sub ? '<p>' + esc(view.sub) + '</p>' : '') + '</div>' + (view.right ? '<div class="adm-head__r">' + view.right + '</div>' : '') + '</div>';
@@ -174,7 +176,7 @@ ADM_VIEWS.overview = () => {
       '<div class="adm-bars">' + data.map((d, i) => '<div class="adm-bar' + (i === 5 ? ' is-now' : i >= 4 ? ' is-recent' : '') + ' adm-bar--' + tone + '"><i style="height:' + Math.max(4, Math.round(d.n / max * 100)) + '%" title="' + d.n + '"></i><span>' + d.n + '</span><small>' + d.label + '</small></div>').join('') + '</div></div>';
   };
   const events = [];
-  players.forEach(p => events.push({ t: toMs(p.createdAt), tag: atag('Sign-up', 'mint'), text: esc(p.name) + ' joined' + (p.city ? ' in ' + esc(p.city) : '') + ' (NTRP ' + esc(p.level || '—') + ')', to: '#/admin/players/' + p.uid }));
+  players.forEach(p => events.push({ t: toMs(p.createdAt), tag: atag('Sign-up', 'mint'), text: esc(p.name) + ' joined' + (p.city ? ' in ' + esc(p.city) : '') + ' (' + lvlTag() + ' ' + esc(p.level || '—') + ')', to: '#/admin/players/' + p.uid }));
   S.matches.slice(0, 60).forEach(m => events.push({ t: toMs(m.createdAt), tag: atag('Match', 'lime'), text: esc(pname(m.p1)) + ' vs ' + esc(pname(m.p2)) + ' · ' + (m.status === 'live' ? 'live' : m.status === 'disputed' ? 'disputed' : m.status === 'verified' ? 'verified ' + setsText(m) : esc(m.status)) + (m.courtName ? ' at ' + esc(m.courtName) : ''), to: '#/admin/matches/' + m.id }));
   AD.reports.slice(0, 40).forEach(r => events.push({ t: toMs(r.createdAt), tag: atag('Report', 'red'), text: esc(pname(r.reporterId)) + ' reported ' + esc(pname(r.targetId)), to: '#/admin/reports/' + r.id }));
   const recent = events.filter(e => e.t).sort((a, b) => b.t - a.t).slice(0, 8);
@@ -282,7 +284,7 @@ ADM_VIEWS.reports = (id) => {
     const t = playerById(r.targetId) || { uid: r.targetId, name: 'Removed player' };
     const banned = banActive(t);
     const earlier = AD.reports.filter(x => x.targetId === r.targetId && x.id !== r.id);
-    const matches = S.matches.filter(m => m.status === 'verified' && (m.p1 === r.targetId || m.p2 === r.targetId)).slice(0, 3);
+    const matches = S.matches.filter(m => m.status === 'verified' && inMatch(m, r.targetId)).slice(0, 3);
     const g = reportGroup(r);
     detail = '<div class="adm-pair">' + personCard(r.reporterId, 'Reporter') +
       '<div class="adm-person adm-person--hot" ' + nav('#/admin/players/' + t.uid) + '>' + avatarHTML(t, 'sm') + '<div class="grow"><span class="adm-person__l">Reported player</span><b>' + esc(t.name) + '</b><span class="adm-roles">' + (banned ? atag(t.banUntil ? 'Banned to ' + dateShort(t.banUntil) : 'Banned', 'red') : atag('Active', 'mint')) + '</span></div></div></div>' +
@@ -291,7 +293,7 @@ ADM_VIEWS.reports = (id) => {
         (r.refKind === 'post' ? '<button class="abtn abtn--sm abtn--outline" ' + nav('#/post/' + r.refId) + '>Open post</button>' : '') +
         (r.refKind === 'listing' ? '<button class="abtn abtn--sm abtn--outline" ' + nav('#/item/' + r.refId) + '>Open listing</button>' : '') + '</div>' : '') +
       '<div class="adm-two adm-two--tight"><div class="adm-mini"><b>Earlier reports (' + earlier.length + ')</b>' + (earlier.length ? earlier.slice(0, 4).map(x => '<span>' + admDate(x.createdAt) + ' · ' + esc(REPORT_TYPE[x.type] || x.type) + (x.action ? ' (' + esc(x.action) + ')' : '') + '</span>').join('') : '<span>None</span>') + '</div>' +
-        '<div class="adm-mini"><b>Recent matches</b>' + (matches.length ? matches.map(m => '<span>vs ' + esc(pname(m.p1 === r.targetId ? m.p2 : m.p1)) + ' · ' + setsText(m) + ' (' + dateShort(m.finishedAt || m.createdAt) + ')</span>').join('') : '<span>No verified matches</span>') + '</div></div>' +
+        '<div class="adm-mini"><b>Recent matches</b>' + (matches.length ? matches.map(m => '<span>vs ' + esc(opponentsOf(m, r.targetId).map(pname).join(' & ')) + ' · ' + setsText(m) + ' (' + dateShort(m.finishedAt || m.createdAt) + ')</span>').join('') : '<span>No verified matches</span>') + '</div></div>' +
       (r.status === 'open'
         ? '<div class="adm-dactions adm-dactions--wrap"><button class="abtn abtn--outline" data-act="ax-rep" data-a="dismissed" data-id="' + r.id + '">Dismiss</button>' +
           '<button class="abtn abtn--peach" data-act="ax-warn" data-id="' + r.id + '">Send warning</button>' +
@@ -383,7 +385,7 @@ function ratingHistory(uid) {
     const ra = r.get(m.p1) || BASE_RATING, rb = r.get(m.p2) || BASE_RATING;
     const da = Math.round(32 * ((m.winner === 0 ? 1 : 0) - 1 / (1 + Math.pow(10, (rb - ra) / 400))));
     r.set(m.p1, ra + da); r.set(m.p2, rb - da);
-    if (m.p1 === uid || m.p2 === uid) pts.push({ t: toMs(m.finishedAt || m.createdAt), v: r.get(uid) });
+    if (inMatch(m, uid)) pts.push({ t: toMs(m.finishedAt || m.createdAt), v: r.get(uid) });
   });
   return pts;
 }
@@ -404,14 +406,14 @@ function playerDetailView(uid) {
   const p = playerById(uid);
   if (!p) return { title: 'Player', body: admEmpty('user', 'Player not found', 'They may have deleted their account.') };
   const st = statsOf(uid), banned = banActive(p);
-  const matches = S.matches.filter(m => m.p1 === uid || m.p2 === uid).slice(0, 10);
+  const matches = ((S.raw && S.raw.matches) || S.matches).filter(m => inMatch(m, uid)).slice(0, 10);
   const reports = AD.reports.filter(r => r.targetId === uid);
   const comms = S.communities.filter(c => (c.memberIds || []).includes(uid));
   const reviews = AD.reviews.get(uid);
   const sw = (act, on, label, sub) => '<button class="adm-switch' + (on ? ' is-on' : '') + '" data-act="' + act + '" data-uid="' + uid + '"><span class="grow"><b>' + label + '</b><small>' + sub + '</small></span><i></i></button>';
   return {
     title: p.name,
-    body: '<div class="adm-phead">' + avatarHTML(p, 'xl') + '<div class="grow"><h2>' + esc(p.name) + '</h2><p class="muted">' + esc([p.city, p.region].filter(Boolean).join(', ')) + ' · NTRP ' + esc(p.level || '—') + ' · ' + memberNo(uid) + '</p><div class="adm-roles">' + (playerRoles(p) || atag('Member', 'grey')) + '</div></div>' +
+    body: '<div class="adm-phead">' + avatarHTML(p, 'xl') + '<div class="grow"><h2>' + esc(p.name) + '</h2><p class="muted">' + esc([p.city, p.region].filter(Boolean).join(', ')) + ' · ' + lvlTag() + ' ' + esc(p.level || '—') + ' · ' + memberNo(uid) + '</p><div class="adm-roles">' + (playerRoles(p) || atag('Member', 'grey')) + '</div></div>' +
       '<div class="adm-phead__btns"><button class="abtn abtn--outline" data-act="message" data-id="' + uid + '">' + ico('chat') + ' Message</button><button class="abtn abtn--outline" ' + nav('#/player/' + uid) + '>' + ico('eye') + ' Public profile</button></div></div>' +
       '<div class="adm-stats">' + '<div class="adm-stat"><span>Elo rating</span><b>' + ratingOf(uid).toLocaleString() + '</b></div><div class="adm-stat"><span>Matches</span><b>' + st.played + '</b></div><div class="adm-stat"><span>Won – lost</span><b>' + st.wins + '–' + st.losses + '</b></div><div class="adm-stat"><span>Joined</span><b class="adm-stat__sm">' + admDate(p.createdAt) + '</b></div></div>' +
       '<div class="adm-two adm-two--wide"><div class="adm-col">' +
@@ -451,7 +453,7 @@ ADM_VIEWS.national = () => {
     right: '<button class="abtn abtn--outline" data-act="ax-nat-add">' + ico('plus') + ' Add player</button>' + (AD.natDirty ? '<button class="abtn abtn--outline" data-act="ax-nat-reset">Undo changes</button>' : '') + '<button class="abtn abtn--dark" data-act="ax-nat-save"' + (AD.natDirty ? '' : ' disabled') + '>' + ico('check') + ' Save order</button>',
     body: rows.length ? '<div class="adm-nat" id="adm-nat">' + rows.map((p, i) => '<div class="adm-natrow" draggable="true" data-uid="' + p.uid + '">' +
         '<span class="adm-natrow__drag">' + ico('drag') + '</span><b class="adm-natrow__rank">' + (i + 1) + '</b>' + avatarHTML(p, 'sm') +
-        '<span class="grow"><b>' + esc(p.name) + ' <span class="adm-crown">' + ico('crown', 'ico--xs') + '</span></b><small>' + ratingOf(p.uid) + ' Elo · NTRP ' + esc(p.level || '—') + ' · ' + esc(p.city || '') + '</small></span>' +
+        '<span class="grow"><b>' + esc(p.name) + ' <span class="adm-crown">' + ico('crown', 'ico--xs') + '</span></b><small>' + ratingOf(p.uid) + ' Elo · ' + lvlTag() + ' ' + esc(p.level || '—') + ' · ' + esc(p.city || '') + '</small></span>' +
         '<button class="adm-iconbtn" data-act="ax-nat-move" data-i="' + i + '" data-d="-1" aria-label="Move up"' + (i === 0 ? ' disabled' : '') + '>' + ico('up') + '</button>' +
         '<button class="adm-iconbtn" data-act="ax-nat-move" data-i="' + i + '" data-d="1" aria-label="Move down"' + (i === rows.length - 1 ? ' disabled' : '') + '>' + ico('down') + '</button>' +
         '<button class="adm-iconbtn adm-iconbtn--red" data-act="ax-nat-remove" data-i="' + i + '" aria-label="Remove from national team">' + ico('close') + '</button></div>').join('') + '</div>'
@@ -1004,7 +1006,7 @@ ADM_VIEWS.features = () => {
   const open = typeof rallyOpenToAll === 'function' && rallyOpenToAll();
   const by = FEAT.rally.by ? playerById(FEAT.rally.by) : null;
   const body = '<div class="adm-cols">' +
-    '<div class="adm-card"><div class="adm-card__h"><h3>' + ico('gamepad') + ' RUBIX RALLY</h3>' + (open ? atag('Open to everyone · ' + rallyLeftText(), 'lime') : atag('Admins only', 'grey')) + '</div>' +
+    '<div class="adm-card"><div class="adm-card__h"><h3>' + ico('gamepad') + ' RUBIX RALLY</h3>' + (open ? '<span class="atag atag--lime">Open to everyone · <span class="rally-left">' + rallyLeftText() + '</span></span>' : atag('Admins only', 'grey')) + '</div>' +
       '<p class="muted small">The 3D tennis game with phone rackets, phone matches and the TV party. Hidden from players unless you open it. Admins can always play, including against the bots.</p>' +
       '<div class="adm-feat">' +
         '<button class="abtn abtn--lime" data-act="ax-rally" data-min="5">' + ico('bolt') + ' Open to everyone for 5 minutes</button>' +
@@ -1022,7 +1024,8 @@ ADM_VIEWS.features = () => {
 Object.assign(ACT, {
   'ax-rally': (el) => busy(el, async () => {
     const min = Number(el.dataset.min);
-    await col('settings').doc('features').set({ rally: { openUntil: min ? nowMs() + min * 60000 : 0, by: S.me.uid, at: FV.serverTimestamp() } }, { merge: true });
+    // the end time is worked out from Firebase's own clock, so a wrong clock on the admin's phone can't stretch it
+    await col('settings').doc('features').set({ rally: { openedAt: FV.serverTimestamp(), minutes: min, openUntil: min ? realNow() + min * 60000 : 0, by: S.me.uid, at: FV.serverTimestamp() } }, { merge: true });
     logAdmin(min ? 'rally-open' : 'rally-close', 'feature', 'rally', 'RUBIX RALLY', min ? min + ' minutes' : 'closed');
     toast(min ? 'RUBIX RALLY is open to everyone for ' + min + ' minutes' : 'RUBIX RALLY closed', 'ok');
   }),
@@ -1033,4 +1036,41 @@ Object.assign(ACT, {
     logAdmin('min-version', 'feature', 'app', 'App version', v || 'none');
     toast(v ? 'Everyone older than v' + v + ' will update' : 'Cleared', 'ok');
   })
+});
+
+/* ============================================================
+   SPORT CHOICE (v8.1) — pick the sport to run; "All sports" shows everything together
+   ============================================================ */
+function admSportName() { return S.sport === 'all' ? 'RUBIX · All sports' : SP().brand; }
+function admSportSwitchHTML() { return '<button type="button" class="adm-sportbtn" data-act="adm-sport">' + ico('refresh') + '<span>Switch sport</span></button>'; }
+function admWaitingFor(s) {
+  const is = (d) => s === 'all' || sportOf(d) === s, cs = (c) => s === 'all' || courtSportsOf(c).includes(s);
+  const courts = S.raw.courts.filter(c => c.status === 'pending' && cs(c)).length;
+  const coaches = Array.from(S.raw.coaches.values()).filter(c => c.status === 'pending' && cs(c)).length;
+  const comms = S.raw.communities.filter(c => c.status === 'pending' && is(c)).length;
+  const hit = S.raw.hitters.filter(h => is(h) && h.adminStatus === 'pending' && h.coachStatus !== 'pending' && h.coachStatus !== 'declined').length;
+  const live = S.raw.matches.filter(m => is(m) && m.status === 'live').length;
+  const disputed = S.raw.matches.filter(m => is(m) && m.status === 'disputed').length;
+  const players = Array.from(S.raw.players.values()).filter(p => s === 'all' || playsSport(p, s)).length;
+  return { waiting: courts + coaches + comms + hit, disputed, live, players };
+}
+function mountAdminSportPick(el) {
+  const paint = () => {
+    const card = (s, title, sub, svg) => { const w = admWaitingFor(s); return '<button type="button" class="asp-card asp-card--' + s + '" data-s="' + s + '"><span class="asp-card__court">' + svg + '</span>' +
+      '<span class="grow"><b>' + esc(title) + '</b><small>' + esc(sub) + '</small><span class="asp-card__stats"><i class="' + (w.waiting ? 'is-hot' : '') + '">' + w.waiting + ' waiting</i>' + (w.disputed ? '<i class="is-red">' + w.disputed + ' disputed</i>' : '') + '<i>' + w.live + ' live</i><i>' + w.players + ' players</i></span></span>' + ico('chev') + '</button>'; };
+    el.innerHTML = '<div class="asp-page"><div class="asp-head"><img src="logo.png" alt=""><div><small>RUBIX ADMIN</small><h1>Which sport are you running?</h1></div></div>' +
+      '<div class="asp-cards">' + SPORT_IDS.map(s => card(s, SPORTS[s].brand, 'Approvals, players, courts, matches and communities for ' + SPORTS[s].name.toLowerCase(), sportCourtSVG(s))).join('') +
+      card('all', 'All sports', 'Everything together: players, reports, announcements, the shop and settings', '<svg viewBox="0 0 120 200" aria-hidden="true"><rect x="4" y="4" width="112" height="192" rx="6" fill="#0B3D2E"/><circle cx="60" cy="70" r="22" fill="#C7F464"/><circle cx="40" cy="130" r="16" fill="#3B82C4"/><circle cx="82" cy="138" r="18" fill="#1D5FA8"/></svg>') + '</div>' +
+      '<button class="btn btn--ghost btn--block mt" data-act="nav" data-to="#/discover">' + ico('arrowLeft') + ' Back to the app</button></div>';
+  };
+  paint();
+  const off = onData(k => { if (['courts', 'coaches', 'communities', 'hitters', 'matches', 'players'].includes(k)) paint(); });
+  const h = (e) => { const b = e.target.closest('.asp-card'); if (!b) return; AD.sportChosen = true; AD.prevSport = AD.prevSport || S.sport; setSport(b.dataset.s); renderRoute(); };
+  el.addEventListener('click', h);
+  return () => { off(); el.removeEventListener('click', h); };
+}
+ACT['adm-sport'] = () => { AD.sportChosen = false; renderRoute(); };
+// leaving the admin console from "All sports" puts the app back on the player's own sport
+window.addEventListener('hashchange', () => {
+  if (!/^#\/admin/.test(location.hash) && S.sport === 'all') { let s = 'tennis'; try { s = localStorage.getItem('rubix-sport') || 'tennis'; } catch (e) {} setSport(s); AD.sportChosen = false; }
 });

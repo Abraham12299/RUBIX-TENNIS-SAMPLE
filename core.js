@@ -47,12 +47,12 @@ const CONDITIONS = ['New', 'Like new', 'Good', 'Fair'];
 /* Shop specs. Condition is "New" or "Thrift" (pre-owned, graded Like new / Good / Fair). */
 const THRIFT_GRADES = ['Like new', 'Good', 'Fair'];
 const BRANDS_BY_CAT = {
-  Rackets: ['Wilson', 'Head', 'Babolat', 'Yonex', 'Prince', 'Tecnifibre', 'Dunlop'],
+  Rackets: ['Wilson', 'Head', 'Babolat', 'Yonex', 'Prince', 'Tecnifibre', 'Dunlop', 'Bullpadel', 'Nox', 'Adidas', 'Siux', 'Selkirk', 'JOOLA', 'Franklin', 'Paddletek'],
   Shoes: ['Nike', 'Adidas', 'Asics', 'New Balance', 'Babolat', 'Head', 'Wilson', 'K-Swiss', 'Lotto', 'Diadora', 'Fila', 'Puma', 'Yonex'],
   Apparel: ['Nike', 'Adidas', 'Lacoste', 'Under Armour', 'Puma', 'Fila', 'Asics', 'New Balance', 'Head', 'Wilson', 'Babolat', 'Yonex'],
   Bags: ['Wilson', 'Head', 'Babolat', 'Yonex', 'Nike', 'Adidas', 'Tecnifibre'],
   Strings: ['Luxilon', 'Solinco', 'Babolat', 'Wilson', 'Head', 'Tecnifibre', 'Yonex', 'Prince'],
-  Balls: ['Wilson', 'Head', 'Dunlop', 'Babolat', 'Slazenger', 'Penn', 'Tecnifibre'],
+  Balls: ['Wilson', 'Head', 'Dunlop', 'Babolat', 'Slazenger', 'Penn', 'Tecnifibre', 'Bullpadel', 'Franklin', 'Onix', 'Dura Fast'],
   Accessories: ['Wilson', 'Head', 'Babolat', 'Yonex', 'Nike', 'Adidas', 'Tourna'],
   Other: []
 };
@@ -352,6 +352,7 @@ function startData() {
     if (mine) S.me = { uid, ...mine.data() };
     S.isAdmin = ADMIN_EMAILS.includes((S.user.email || '').toLowerCase()) || (S.me && S.me.role === 'admin');
     S.ready.players = true;
+    if (typeof sportViewPlayers === 'function') sportViewPlayers();
     recomputeRatings();
     emit('players');
   }, warn('players')));
@@ -359,11 +360,13 @@ function startData() {
   add(col('presence').onSnapshot(snap => {
     S.presence.clear();
     snap.docs.forEach(d => S.presence.set(d.id, d.data()));
+    if (typeof scopeData === 'function') { S.raw.presence = new Map(S.presence); scopeData(['presence']); }
     emit('presence');
   }, warn('presence')));
 
   add(col('matches').orderBy('createdAt', 'desc').limit(400).onSnapshot(snap => {
     S.matches = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    if (typeof scopeData === 'function') { S.raw.matches = S.matches; S.matches = S.matches.filter(inSport); }
     recomputeRatings();
     emit('matches');
   }, warn('matches')));
@@ -385,6 +388,7 @@ function startData() {
 
   add(col('requests').where('status', '==', 'open').onSnapshot(snap => {
     S.openRequests = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    if (typeof scopeData === 'function') { S.raw.openRequests = S.openRequests; scopeData(['requests']); }
     emit('requests');
   }, warn('open requests')));
 
@@ -395,6 +399,7 @@ function startData() {
     S.myRequests.forEach(r => {
       if (prev.get(r.id) === 'open' && r.status === 'accepted') emit('accepted:' + r.id);
     });
+    if (typeof scopeData === 'function') { S.raw.myRequests = S.myRequests; scopeData(['myRequests']); }
     emit('myRequests');
   }, warn('my requests')));
 
@@ -414,12 +419,14 @@ function startData() {
   add(col('coaches').onSnapshot(snap => {
     S.coaches.clear();
     snap.docs.forEach(d => S.coaches.set(d.id, { uid: d.id, ...d.data() }));
+    if (typeof scopeData === 'function') { S.raw.coaches = new Map(S.coaches); scopeData(['coaches']); }
     S.ready.coaches = true;
     emit('coaches');
   }, warn('coaches')));
 
   add(col('communities').onSnapshot(snap => {
     S.communities = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    if (typeof scopeData === 'function') { S.raw.communities = S.communities; scopeData(['communities']); }
     S.ready.communities = true;
     emit('communities');
   }, warn('communities')));
@@ -442,6 +449,7 @@ function startData() {
 
   add(col('courts').onSnapshot(snap => {
     S.courts = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    if (typeof scopeData === 'function') { S.raw.courts = S.courts; scopeData(['courts']); }
     emit('courts');
   }, warn('courts')));
 
@@ -475,7 +483,7 @@ function stopData() { S.unsubs.forEach(u => { try { u(); } catch (e) {} }); S.un
 
 function allCourts() {
   const list = S.courts.filter(c => c.status === 'approved' || (S.isAdmin && c.status === 'pending'));
-  if (S.dukeClub) {
+  if (S.dukeClub && (typeof courtInSport !== 'function' || courtInSport({ sports: ['tennis'] }))) {
     // the club court's RUBIX details (photos, hours, prices) live in rubix_courts/duke (status "club")
     const extra = S.courts.find(c => c.id === 'duke') || {};
     const pick = {}; ['thumb', 'photoCount', 'week', 'hours', 'prices', 'priceNote', 'surface', 'courtCount', 'lights', 'notes'].forEach(k => { if (extra[k] != null && extra[k] !== '') pick[k] = extra[k]; });
@@ -484,7 +492,7 @@ function allCourts() {
   return list;
 }
 function courtById(id) {
-  if (id && String(id).startsWith('osm-')) return S.osmCourts.find(c => c.id === id) || null;
+  if (id && String(id).startsWith('osm-')) return S.osmCourts.find(c => c.id === id) || [].concat(...Object.values(S.osmBySport || {})).find(c => c.id === id) || null;
   return allCourts().find(c => c.id === id) || S.courts.find(c => c.id === id) || null;
 }
 
@@ -533,13 +541,13 @@ function waLink(phone, text) {
 function playedWithSet() {
   const me = S.me && S.me.uid, set = new Set();
   if (!me) return set;
-  S.matches.forEach(m => { if (m.p1 === me) set.add(m.p2); else if (m.p2 === me) set.add(m.p1); });
+  ((S.raw && S.raw.matches) || S.matches).forEach(m => { if (typeof inMatch === 'function' ? inMatch(m, me) : (m.p1 === me || m.p2 === me)) [m.p1, m.p2, m.p1b, m.p2b].forEach(u => { if (u && u !== me) set.add(u); }); });
   return set;
 }
 function canWatchMatch(m, played) {
   if (!m || !S.me) return false;
   const me = S.me.uid;
-  if (S.isAdmin || m.p1 === me || m.p2 === me) return true;
+  if (S.isAdmin || m.p1 === me || m.p2 === me || m.p1b === me || m.p2b === me) return true;
   const a = playerById(m.p1), b = playerById(m.p2);
   if ((a && a.isNational) || (b && b.isNational)) return true;
   played = played || playedWithSet();
@@ -761,7 +769,7 @@ async function loadMyProfile() {
 const OB = { step: 1, d: null };
 function blankDraft() {
   const u = S.user || {};
-  return { photo: u.photoURL || '', name: u.displayName || '', level: '3.5', hand: 'Right', surface: 'Hard', city: '', region: 'Greater Accra', bio: '', playstyle: ['Baseliner'], interests: ['Singles'] };
+  return { photo: u.photoURL || '', name: u.displayName || '', level: '3.5', hand: 'Right', surface: 'Hard', city: '', region: 'Greater Accra', bio: '', playstyle: ['Baseliner'], interests: ['Singles'], sportsPlayed: [({ tennis: 'Tennis', padel: 'Padel', pickle: 'Pickleball' })[typeof curSport === 'function' ? curSport() : 'tennis'] || 'Tennis'] };
 }
 function onboardingHTML() {
   if (!OB.d) OB.d = blankDraft();
@@ -786,7 +794,9 @@ function onboardingHTML() {
     const pct = ((parseFloat(d.level) - 1) / 5) * 100;
     body = '<div class="eyebrow">STEP 2 OF 4</div><h1 class="ob-title">Your game</h1>' +
       '<p class="ob-sub">We use this to match you with players at the right level.</p>' +
-      '<label class="label">NTRP rating</label>' +
+      '<label class="label">Sports you play</label>' + chips('sportsPlayed', ['Tennis', 'Padel', 'Pickleball'], true) +
+      '<p class="muted small">Padel and pickleball levels are asked the first time you open them.</p>' +
+      '<label class="label">Tennis level (NTRP)</label>' +
       '<div class="slider"><div class="slider__track"><div class="slider__fill" style="width:' + pct + '%"></div><div class="slider__thumb" style="left:' + pct + '%"></div>' +
       '<input type="range" min="1" max="6" step="0.5" value="' + d.level + '" id="ob-level" aria-label="NTRP rating"></div>' +
       '<div class="slider__label"><b>' + parseFloat(d.level).toFixed(1) + '</b> · ' + levelLabel(d.level) + '</div></div>' +

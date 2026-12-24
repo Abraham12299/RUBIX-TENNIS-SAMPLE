@@ -40,7 +40,7 @@ function playNowCard(r) {
       '<span class="x8-pill pn-you">You · ' + esc(S.me.city || 'here') + '</span></div>' +
     '<div class="x8-card"><div class="x8-row"><span class="grow"><b class="x8-h3">Looking for a partner…</b><small class="x8-sub" id="pn-found">3-minute search · ' + n + ' player' + (n === 1 ? '' : 's') + ' in range so far</small></span><span class="x8-pill x8-pill--lime" id="pn-clock2">' + pnClock(r) + '</span></div>' +
       '<div class="pn-steps" id="pn-steps">' + pnStepsHTML(r) + '</div>' +
-      '<div class="flow__chips"><span class="badge">' + esc(r.type) + '</span>' + (r.levelMin != null ? '<span class="badge">NTRP ' + r.levelMin.toFixed(1) + '–' + r.levelMax.toFixed(1) + '</span>' : '') + (r.courtName ? '<span class="badge">' + esc(r.courtName) + '</span>' : '') + '</div></div>' +
+      '<div class="flow__chips"><span class="badge">' + esc(r.type) + '</span>' + (r.levelMin != null ? '<span class="badge">' + lvlTag() + ' ' + r.levelMin.toFixed(1) + '–' + r.levelMax.toFixed(1) + '</span>' : '') + (r.courtName ? '<span class="badge">' + esc(r.courtName) + '</span>' : '') + '</div></div>' +
     '<button class="x8-btn x8-btn--outline-red x8-btn--block" data-act="req-cancel" data-id="' + r.id + '">' + ico('close') + ' Cancel</button></div>';
 }
 function noOneFreeCard(r) {
@@ -56,7 +56,7 @@ function noOneFreeCard(r) {
 async function repostRequest(old, when) {
   if (activeRequest()) return toast('You already have an open request.', 'error');
   const ref = await col('requests').add({
-    fromId: S.me.uid, fromName: S.me.name, toId: null, type: old.type, when,
+    sport: old.sport || (typeof curSport === 'function' ? curSport() : 'tennis'), fromId: S.me.uid, fromName: S.me.name, toId: null, type: old.type, when,
     levelMin: old.levelMin ?? null, levelMax: old.levelMax ?? null, courtId: old.courtId || null, courtName: old.courtName || null, note: old.note || '',
     lat: old.lat ?? null, lng: old.lng ?? null, city: S.me.city || '', region: S.me.region || '',
     status: 'open', declinedBy: [], expiresAt: requestExpiry(when), startMs: nowMs(), createdAt: FV.serverTimestamp()

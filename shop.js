@@ -10,7 +10,7 @@
    size, grip, gender and price filters. Shoes are grouped by size,
    everything else by brand ("All" is grouped by category).
    ============================================================ */
-const SHOP = { q: '', cat: 'All', cond: 'All', specs: false, brand: 'All', size: 'All', grip: 'All', gender: 'All', price: 'All', sort: 'near', view: 'group', saved: false };
+const SHOP = { sport: 'All', q: '', cat: 'All', cond: 'All', specs: false, brand: 'All', size: 'All', grip: 'All', gender: 'All', price: 'All', sort: 'near', view: 'group', saved: false };
 const PRICE_BANDS = [['All', 'Any price', 0, Infinity], ['u200', 'Under 200', 0, 200], ['200', '200 – 500', 200, 500], ['500', '500 – 1,000', 500, 1000], ['1000', '1,000+', 1000, Infinity]];
 let SHOP_REDRAW = null;
 
@@ -26,6 +26,14 @@ function listingSpecs(l) {
 function condLabel(l) { return condType(l) === 'New' ? 'New' : 'Thrift' + (l.condition && THRIFT_GRADES.includes(l.condition) ? ' · ' + l.condition : ''); }
 function condBadge(l) { return '<span class="badge ' + (condType(l) === 'New' ? 'badge--green' : 'badge--thrift') + '">' + esc(condLabel(l)) + '</span>'; }
 
+/* v8.1: one shop for all three sports. A product can suit several (all-court shoes, bags, clothes). */
+const SHOP_SPORTS = [['tennis', 'Tennis', 'T'], ['padel', 'Padel', 'P'], ['pickle', 'Pickleball', 'PB']];
+function listingSports(l) { const a = Array.isArray(l.sports) ? l.sports.filter(s => ['tennis', 'padel', 'pickle'].includes(s)) : []; return a.length ? a : ['tennis']; }
+function sportMarksHTML(l, big) {
+  const a = listingSports(l);
+  if (a.length === 3) return '<span class="spm spm--all' + (big ? ' spm--big' : '') + '" title="Tennis, padel and pickleball">' + (big ? 'All courts' : 'All') + '</span>';
+  return SHOP_SPORTS.filter(([k]) => a.includes(k)).map(([k, n, s]) => '<span class="spm spm--' + k + (big ? ' spm--big' : '') + '" title="' + n + '">' + (big ? n : s) + '</span>').join('');
+}
 function listingCard(l) {
   const v = vendorOf(l.sellerId) || {};
   const d = haversineKm(S.myLoc, l.lat != null ? l : v);
@@ -33,14 +41,14 @@ function listingCard(l) {
     '<div class="lcard__img">' + (l.thumb ? '<img src="' + esc(l.thumb) + '" alt="" loading="lazy">' : ico('bag')) +
       (l.status === 'reserved' ? '<span class="badge badge--amber">Reserved</span>' : l.status === 'sold' ? '<span class="badge badge--dark">Sold</span>' : '') +
       '<span class="lcard__cond ' + (condType(l) === 'New' ? 'is-new' : '') + '">' + esc(condType(l)) + '</span>' +
-      (isSaved(l.id) ? '<span class="lcard__saved">' + ico('heart') + '</span>' : '') + '</div>' +
+      (isSaved(l.id) ? '<span class="lcard__saved">' + ico('heart') + '</span>' : '') + '<span class="lcard__sp">' + sportMarksHTML(l) + '</span></div>' +
     '<div class="lcard__body"><div class="lcard__p">' + money(l.price) + '</div><div class="lcard__t">' + esc(l.title) + '</div>' +
     (listingSpecs(l) ? '<div class="lcard__spec">' + esc(listingSpecs(l)) + '</div>' : '') +
     '<div class="lcard__m">' + esc(v.businessName || 'Vendor') + (d != null ? ' · ' + fmtKm(d) : '') + '</div></div></div>';
 }
 function myVendorStatusHTML() {
   const v = vendorOf(S.me.uid);
-  if (!v) return '<button class="shop-cta" data-act="nav" data-to="#/sell"><span class="shop-cta__i">' + ico('store') + '</span><span class="grow"><b>Sell your tennis gear</b><small>Apply once to become a RUBIX vendor. Listing is free.</small></span>' + ico('chev') + '</button>';
+  if (!v) return '<button class="shop-cta" data-act="nav" data-to="#/sell"><span class="shop-cta__i">' + ico('store') + '</span><span class="grow"><b>Sell your gear</b><small>Apply once to become a RUBIX vendor. Listing is free.</small></span>' + ico('chev') + '</button>';
   if (v.status === 'approved') return '<button class="shop-cta shop-cta--ok" data-act="nav" data-to="#/sell"><span class="shop-cta__i">' + ico('store') + '</span><span class="grow"><b>' + esc(v.businessName) + '</b><small>Your vendor dashboard · list new gear</small></span>' + ico('chev') + '</button>';
   if (v.status === 'pending') return '<button class="shop-cta" data-act="nav" data-to="#/sell"><span class="shop-cta__i">' + ico('clock') + '</span><span class="grow"><b>Vendor application under review</b><small>An admin will approve it shortly.</small></span>' + ico('chev') + '</button>';
   return '';
@@ -49,6 +57,7 @@ function myVendorStatusHTML() {
 function shopBase() { // category, condition and saved: always applied
   let items = activeListings();
   if (SHOP.saved) items = items.filter(l => isSaved(l.id));
+  if (SHOP.sport !== 'All') items = items.filter(l => listingSports(l).includes(SHOP.sport));
   if (SHOP.cat !== 'All') items = items.filter(l => l.category === SHOP.cat);
   if (SHOP.cond !== 'All') items = items.filter(l => condType(l) === SHOP.cond);
   if (SHOP.q) {
@@ -141,7 +150,8 @@ function mountShop(el) {
     el.innerHTML = '<div class="page">' +
       pageHead('Shop', { back: !matchMedia('(min-width: 900px)').matches, right: '<button class="btn btn--dark btn--sm" data-act="nav" data-to="#/sell">' + ico('tag') + ' Sell</button>' }) +
       myVendorStatusHTML() +
-      '<div class="search">' + ico('search') + '<input id="shopq" placeholder="Search rackets, shoes, brands, sizes…" value="' + esc(SHOP.q) + '"></div>' +
+      '<div class="seg seg--sm shop-sports">' + [['All', 'All sports']].concat(SHOP_SPORTS.map(([k, n]) => [k, n])).map(([k, n]) => '<button class="seg__b ' + (SHOP.sport === k ? 'is-on' : '') + '" data-act="shop-set" data-f="sport" data-v="' + k + '">' + (k !== 'All' ? '<span class="spm spm--' + k + '">' + SHOP_SPORTS.find(x => x[0] === k)[2] + '</span>' : '') + n + '<small>' + (k === 'All' ? all.length : all.filter(l => listingSports(l).includes(k)).length) + '</small></button>').join('') + '</div>' +
+      '<div class="search">' + ico('search') + '<input id="shopq" placeholder="Search rackets, paddles, shoes, brands…" value="' + esc(SHOP.q) + '"></div>' +
       '<div class="chips-scroll">' + ['All'].concat(SHOP_CATEGORIES.filter(c => cats.get(c) || c === SHOP.cat)).map(c => '<button class="chip ' + (SHOP.cat === c ? 'is-on' : '') + '" data-act="shop-set" data-f="cat" data-v="' + c + '">' + c + (c !== 'All' ? ' <small>' + (cats.get(c) || 0) + '</small>' : '') + '</button>').join('') + '</div>' +
       '<div class="shop-bar2">' +
         '<div class="seg seg--sm seg--inline">' + [['All', 'All'], ['New', 'New'], ['Thrift', 'Thrift']].map(([v, t]) => '<button class="seg__b ' + (SHOP.cond === v ? 'is-on' : '') + '" data-act="shop-set" data-f="cond" data-v="' + v + '">' + t + (v !== 'All' && conds.get(v) ? ' · ' + conds.get(v) : '') + '</button>').join('') + '</div>' +
@@ -200,7 +210,7 @@ function mountItem(el, params) {
     const pics = (photos && photos.length ? photos : l.thumb ? [l.thumb] : []);
     const d = haversineKm(S.myLoc, l.lat != null ? l : v);
     const wa = !mine && v.phone ? waLink(v.phone, 'Hello, I saw "' + l.title + '" (' + money(l.price) + ') on RUBIX TENNIS. Is it still available?') : '';
-    const spec = [['Category', l.category], ['Brand', l.brand], ['Size', sizeLabel(l)], ['Grip', l.grip ? l.grip + ' · ' + (GRIP_INCH[l.grip] || '') : ''], ['For', l.gender], ['Condition', condLabel(l)]].filter(x => x[1]);
+    const spec = [['For sports', listingSports(l).map(s => SHOP_SPORTS.find(x => x[0] === s)[1]).join(', ')], ['Category', l.category], ['Brand', l.brand], ['Size', sizeLabel(l)], ['Grip', l.grip ? l.grip + ' · ' + (GRIP_INCH[l.grip] || '') : ''], ['For', l.gender], ['Condition', condLabel(l)]].filter(x => x[1]);
     const similar = activeListings().filter(x => x.id !== l.id && x.category === l.category)
       .map(x => ({ x, s: (x.brand && x.brand === l.brand ? 2 : 0) + (x.size && String(x.size) === String(l.size) ? 3 : 0) + (condType(x) === condType(l) ? 1 : 0) }))
       .sort((a, b) => b.s - a.s).slice(0, 8).map(o => o.x);
@@ -210,7 +220,7 @@ function mountItem(el, params) {
       '<div class="gallery">' + (pics.length ? pics.map(src => '<div class="gallery__s" data-act="lightbox" data-src="' + esc(src) + '"><img src="' + esc(src) + '" alt=""></div>').join('') : '<div class="gallery__s gallery__s--empty">' + ico('bag', 'ico--lg') + '</div>') + '</div>' +
       (pics.length > 1 ? '<div class="gallery__dots">' + pics.map(() => '<span></span>').join('') + '</div>' : '') +
       '<div class="item-head"><div class="grow"><h2 class="item-title">' + esc(l.title) + '</h2>' +
-        '<div class="badges">' + condBadge(l) + (l.brand ? '<span class="badge">' + esc(l.brand) + '</span>' : '') + (l.size ? '<span class="badge">' + esc(sizeLabel(l)) + '</span>' : '') +
+        '<div class="badges">' + sportMarksHTML(l, true) + condBadge(l) + (l.brand ? '<span class="badge">' + esc(l.brand) + '</span>' : '') + (l.size ? '<span class="badge">' + esc(sizeLabel(l)) + '</span>' : '') +
         (l.status === 'reserved' ? '<span class="badge badge--amber">Reserved</span>' : '') + (l.status === 'sold' ? '<span class="badge badge--dark">Sold</span>' : '') + '</div></div>' +
         '<div class="item-price">' + money(l.price) + '</div></div>' +
       (l.description ? '<p class="bio">' + esc(l.description) + '</p>' : '') +
@@ -290,7 +300,7 @@ function mountSell(el) {
     const v = vendorOf(S.me.uid);
     if (!v || v.status === 'rejected') {
       el.innerHTML = '<div class="page page--narrow">' + pageHead('Become a vendor', { back: true }) +
-        '<div class="promo"><div class="promo__eyebrow">RUBIX SHOP</div><h2>Sell tennis gear to players near you</h2><p>Apply once. When an admin approves you, your listings go live in the shop and your shop appears on the map. Listing is free — buyers contact you in RUBIX chat.</p></div>' +
+        '<div class="promo"><div class="promo__eyebrow">RUBIX SHOP</div><h2>Sell tennis, padel and pickleball gear to players near you</h2><p>Apply once. When an admin approves you, your listings go live in the shop and your shop appears on the map. Listing is free — buyers contact you in RUBIX chat.</p></div>' +
         (v && v.status === 'rejected' ? '<div class="notice notice--red"><b>Your last application wasn\'t approved.</b>' + (v.rejectReason ? ' Reason: ' + esc(v.rejectReason) : '') + ' You can update it and apply again.</div>' : '') +
         '<div id="vform">' + vendorFormHTML(v) + '</div>' +
         '<label class="row-flex mt small"><input type="checkbox" id="vf-ok"> I only sell genuine items I have the right to sell, and I\'ll describe them honestly.</label>' +
@@ -375,7 +385,7 @@ function mountListingEditor(el, params) {
   const cat0 = e0.category || (v.categories || [])[0] || 'Rackets';
   const knownBrand = (b, cat) => !b || (BRANDS_BY_CAT[cat] || []).includes(b);
   const st = {
-    category: cat0, photos: [],
+    category: cat0, photos: [], sports: editing ? listingSports(editing) : [typeof curSport === 'function' ? curSport() : 'tennis'],
     brand: e0.brand ? (knownBrand(e0.brand, cat0) ? e0.brand : 'Other') : '', brandOther: e0.brand && !knownBrand(e0.brand, cat0) ? e0.brand : '',
     size: e0.size ? String(e0.size) : '', grip: e0.grip || '', gender: e0.gender || '',
     condType: editing ? condType(editing) : 'New', grade: e0.condition && THRIFT_GRADES.includes(e0.condition) ? e0.condition : 'Like new'
@@ -408,6 +418,8 @@ function mountListingEditor(el, params) {
   el.innerHTML = '<div class="page page--narrow">' + pageHead(editing ? 'Edit listing' : 'New listing', { back: true }) +
     '<label class="label">Photos (up to 4 — the first is the cover)</label><div class="photos" id="le-photos"></div>' +
     '<label class="label">Title</label><input class="input" id="le-title" maxlength="70" placeholder="e.g. Wilson Pro Staff 97 v14" value="' + esc(e0.title || '') + '">' +
+    '<label class="label">Which sports is it for?</label><div class="chips-wrap" data-g="sports">' + SHOP_SPORTS.map(([k, n, s]) => '<button type="button" class="fchip ' + (st.sports.includes(k) ? 'is-on' : '') + '" data-v="' + k + '"><span class="spm spm--' + k + '">' + s + '</span> ' + n + '</button>').join('') + '</div>' +
+    '<p class="muted small mt-s">Pick all that fit. Many tennis shoes, bags and clothes also work on padel and pickleball courts.</p>' +
     '<label class="label">Category</label>' + chips('category', SHOP_CATEGORIES, st.category) +
     '<div id="le-specs"></div><div id="le-cond"></div>' +
     '<label class="label">Price (' + CURRENCY + ')</label><input class="input" id="le-price" type="number" inputmode="decimal" min="0" step="1" value="' + (editing ? editing.price : '') + '" placeholder="0">' +
@@ -426,6 +438,7 @@ function mountListingEditor(el, params) {
         if (st.category !== val) { st.category = val; if (!knownBrand(st.brand, val) && st.brand !== 'Other') st.brand = ''; st.size = ''; st.grip = ''; }
         $$('[data-g=category] .fchip').forEach(x => x.classList.toggle('is-on', x === chip)); paintSpecs(); return;
       }
+      if (g === 'sports') { const on = st.sports.includes(val); if (on && st.sports.length === 1) return toast('Keep at least one sport.', 'error'); st.sports = on ? st.sports.filter(x => x !== val) : st.sports.concat(val); chip.classList.toggle('is-on', !on); return; }
       if (g === 'condType' || g === 'grade') { st[g] = val; paintCond(); return; }
       st[g] = st[g] === val && g !== 'brand' ? '' : val; // tap again to clear size / grip / gender
       paintSpecs(); return;
@@ -449,7 +462,7 @@ function mountListingEditor(el, params) {
       await busy(e.target.closest('#le-save'), async () => {
         try {
           const thumb = await compressDataUrl(st.photos[0], 360, 0.7);
-          const data = { title, titleLower: title.toLowerCase(), category: st.category,
+          const data = { title, titleLower: title.toLowerCase(), category: st.category, sports: SHOP_SPORTS.map(x => x[0]).filter(k => st.sports.includes(k)),
             brand: brand || '', size: keepSize ? st.size : '', sizeNum: st.category === 'Shoes' ? parseFloat(st.size) || null : null,
             grip: st.category === 'Rackets' ? st.grip : '', gender: keepSize ? st.gender : '',
             condType: st.condType, condition: st.condType === 'New' ? 'New' : st.grade,
@@ -486,7 +499,7 @@ Object.assign(ACT, {
   'shop-set': (el) => {
     const f = el.dataset.f, v = el.dataset.v;
     if (f === 'cat') { SHOP.cat = v; SHOP.brand = SHOP.size = SHOP.grip = SHOP.gender = 'All'; }
-    else SHOP[f] = SHOP[f] === v && f !== 'cond' ? 'All' : v; // tap a chosen chip again to clear it
+    else SHOP[f] = SHOP[f] === v && f !== 'cond' && f !== 'sport' ? 'All' : v; // tap a chosen chip again to clear it
     if (el.dataset.specs) { SHOP.specs = true; SHOP.view = 'grid'; }
     if (SHOP_REDRAW) SHOP_REDRAW(); else navigate('#/shop');
   },
@@ -619,7 +632,7 @@ function mountIdCard(el) {
           '<div class="idcard__no">' + memberNo(p.uid) + '</div><div class="idcard__loc">' + esc(p.city || '') + (p.region ? ' · ' + esc(p.region) : '') + '</div>' +
           (communitiesOf(p.uid).length ? '<div class="idcard__loc">' + esc(communitiesOf(p.uid).map(c => c.name).join(' · ')) + '</div>' : '') + '</div></div>' +
         '<div class="idcard__qr">' + qrSVG(link) + '</div>' +
-        '<div class="idcard__grid"><div class="idcard__cell"><span>NTRP</span><b>' + esc(p.level) + '</b></div><div class="idcard__cell"><span>Rating</span><b>' + ratingOf(p.uid) + '</b></div>' +
+        '<div class="idcard__grid"><div class="idcard__cell"><span>' + lvlTag() + '</span><b>' + esc(p.level) + '</b></div><div class="idcard__cell"><span>Rating</span><b>' + ratingOf(p.uid) + '</b></div>' +
           '<div class="idcard__cell"><span>Plays</span><b>' + esc((p.hand || 'R')[0]) + 'H · ' + esc(p.surface || '') + '</b></div><div class="idcard__cell"><span>Since</span><b>' + since + '</b></div></div>' +
         '<div class="idcard__hint">Scan to view this player on RUBIX</div>' +
       '</div></div>' +
@@ -642,7 +655,7 @@ function idCardCanvas() {
   x.font = '900 30px Inter, Arial, sans-serif'; x.fillStyle = '#fff'; x.fillText('RUBIX TENNIS', 82, 81);
   x.font = '800 24px Inter, Arial, sans-serif'; x.fillStyle = '#D8FF3D'; x.textAlign = 'right'; x.fillText(idRole(p).toUpperCase(), W - 50, 81); x.textAlign = 'left';
   x.font = '900 52px Inter, Arial, sans-serif'; x.fillStyle = '#fff'; x.fillText(p.name.slice(0, 22), 50, 190);
-  x.font = '700 30px Inter, Arial, sans-serif'; x.fillStyle = 'rgba(255,255,255,.6)'; x.fillText(memberNo(p.uid) + '  ·  NTRP ' + p.level, 50, 240);
+  x.font = '700 30px Inter, Arial, sans-serif'; x.fillStyle = 'rgba(255,255,255,.6)'; x.fillText(memberNo(p.uid) + '  ·  ' + lvlTag() + ' ' + p.level, 50, 240);
   if (m) {
     const n = m.length, box = 520, cell = Math.floor(box / (n + 4)), size = cell * (n + 4), ox = Math.round((W - size) / 2), oy = 300;
     x.fillStyle = '#fff'; x.fillRect(ox, oy, size, size);
