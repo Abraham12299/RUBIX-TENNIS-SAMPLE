@@ -168,7 +168,7 @@ function showGate() {
       try {
         if (gateMode === 'signup') {
           const cred = await auth.createUserWithEmailAndPassword(email, pass);
-          try { await cred.user.sendEmailVerification(); } catch (e) { console.warn('verify email', e); }
+          try { await sendVerifyEmail(cred.user); } catch (e) { console.warn('verify email', e); }
         } else await auth.signInWithEmailAndPassword(email, pass);
       } catch (err) { toast(err.message, 'error'); }
     });
@@ -305,7 +305,25 @@ auth.onAuthStateChanged(async (user) => {
 ACT['signout-now'] = () => auth.signOut();
 
 /* ---------------- verify email ---------------- */
+/* v8.2.2: the confirm link brings people back to RUBIX TENNIS (not another site).
+   If Firebase doesn't allow this address yet, it falls back to the plain link. */
+async function sendVerifyEmail(user) {
+  const url = location.origin + location.pathname;
+  try { await user.sendEmailVerification({ url, handleCodeInApp: false }); }
+  catch (e) {
+    if (/continue-uri|unauthorized|invalid-continue/i.test((e && e.code) || '')) { console.warn('verify link: add this site to Firebase authorized domains', e.code); await user.sendEmailVerification(); }
+    else throw e;
+  }
+}
+let verifyWatch = null;
+async function verifyAutoCheck() {
+  if (!auth.currentUser || auth.currentUser.emailVerified) return;
+  try { await auth.currentUser.reload(); } catch (e) { return; }
+  if (auth.currentUser.emailVerified) { await auth.currentUser.getIdToken(true); toast('Email confirmed ✓', 'ok'); location.reload(); }
+}
 function showVerify() {
+  // check again whenever they come back to the app after opening the email
+  if (!verifyWatch) { verifyWatch = () => { if (!document.hidden) verifyAutoCheck(); }; document.addEventListener('visibilitychange', verifyWatch); window.addEventListener('focus', verifyWatch); }
   document.body.className = 'route-gate';
   $('#topnav').hidden = true; $('#tabbar').hidden = true;
   $('#view').innerHTML = '<div class="gate"><div class="gate__glow"></div><div class="gate__inner">' +
@@ -326,7 +344,7 @@ ACT['verify-check'] = (el) => busy(el, async () => {
   location.reload();
 });
 ACT['verify-resend'] = (el) => busy(el, async () => {
-  try { await S.user.sendEmailVerification(); toast('Link sent — check your inbox.', 'ok'); }
+  try { await sendVerifyEmail(S.user); toast('Link sent — check your inbox.', 'ok'); }
   catch (e) { toast(e.code === 'auth/too-many-requests' ? 'Please wait a few minutes before sending another link.' : friendlyError(e), 'error'); }
 });
 
