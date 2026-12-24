@@ -1,3 +1,9 @@
+# RUBIX TENNIS v8.2.1 — free call relay (24 Dec 2026)
+
+Calls between different networks (Wi-Fi and mobile data) can use the free Metered relay
+(Open Relay, 20 GB a month, no card). Add `meteredApp` and `meteredKey` to config.js on GitHub.
+Upload: calls.js, index.html, sw.js, app8.js.
+
 # RUBIX TENNIS v8.2 — each sport on its own (24 Dec 2026)
 
 **Upload:** the files in RUBIX-TENNIS-v8.2-update.zip. No Firebase rules change this time.

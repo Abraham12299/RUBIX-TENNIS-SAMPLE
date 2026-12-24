@@ -14,6 +14,18 @@ window.CALL = CALL;
 async function iceServers() {
   if (CALL.ice && nowMs() - CALL.iceAt < 6 * 3600000) return CALL.ice;
   let list = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
+  // v8.2.1: free relay from Metered (Open Relay), set in config.js: meteredApp + meteredKey. No card needed.
+  const C = window.RUBIX_CONFIG || {};
+  const mApp = String(C.meteredApp || '').trim().replace(/^https?:\/\//, '').replace(/\.metered\.live.*$/, '').replace(/[^\w-]/g, '');
+  const mKey = String(C.meteredKey || '').trim().replace(/^["']|["']$/g, '');
+  if (mApp && mKey) {
+    try {
+      const r = await fetch('https://' + mApp + '.metered.live/api/v1/turn/credentials?apiKey=' + encodeURIComponent(mKey));
+      const j = r.ok ? await r.json() : null;
+      if (Array.isArray(j) && j.length) { CALL.ice = j.concat(list); CALL.iceAt = nowMs(); return CALL.ice; }
+      console.warn('metered relay', r.status);
+    } catch (e) { console.warn('metered relay', e.message); }
+  }
   if (typeof sbReady === 'function' && sbReady()) {
     try { const r = await sbCall('turn', {}); if (r && r.iceServers) list = [].concat(r.iceServers); } catch (e) { console.warn('turn', e.message); }
   }
