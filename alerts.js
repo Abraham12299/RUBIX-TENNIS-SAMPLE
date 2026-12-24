@@ -82,6 +82,7 @@ async function notify(toUids, n) {
   const to = Array.from(new Set([].concat(toUids || []))).filter(u => u && u !== S.me.uid).slice(0, 300);
   if (!to.length) return;
   const doc = { from: S.me.uid, kind: n.kind || 'info', title: String(n.title || 'RUBIX').slice(0, 80), body: String(n.body || '').slice(0, 180), hash: n.hash || '#/discover', read: false, createdAt: FV.serverTimestamp(), expireAt: expireAt() };
+  if (n.sport) doc.sport = n.sport; // v8.2: the alert belongs to one sport
   if (n.centre !== false) {
     for (let i = 0; i < to.length; i += 400) {
       const b = db.batch();
@@ -109,11 +110,12 @@ function notifsStart() {
   }, e => console.warn('notifs', e));
   S.unsubs.push(u);
 }
-function unreadNotifs() { return (S.notifs || []).filter(n => !n.read).length; }
+function notifInSport(n) { return !n.sport || typeof S.sport === 'undefined' || S.sport === 'all' || n.sport === S.sport; }
+function unreadNotifs() { return (S.notifs || []).filter(n => !n.read && notifInSport(n)).length; }
 const NOTIF_ICON = { announcement: 'megaphone', application: 'inbox', result: 'live', results: 'live', message: 'chat', messages: 'chat', groups: 'users', call: 'phone', missed: 'phone', nearby: 'pin', accepted: 'check', reminder: 'calendar', reminders: 'calendar', hitter: 'ball', join: 'users', info: 'bell' };
 function mountNotifCentre(el) {
   const paint = () => {
-    const list = S.notifs || [];
+    const list = (S.notifs || []).filter(notifInSport);
     el.innerHTML = '<div class="x8 x8-page">' +
       '<header class="x8-top"><button class="x8-iconbtn" data-act="back" aria-label="Back">' + ico('arrowLeft') + '</button><h1>Notifications</h1>' +
       (unreadNotifs() ? '<span class="x8-pill">' + unreadNotifs() + ' new</span>' : '') + '<span class="grow"></span>' +
@@ -140,7 +142,8 @@ function mountNotifSettings(el) {
       ? '<div class="x8-row"><span class="x8-dot x8-dot--on"></span><span class="grow"><b>Alerts are on for this phone</b><small class="x8-sub">' + (pushReady() ? 'They arrive even when RUBIX is closed.' : 'They show while RUBIX is open.') + '</small></span><button class="x8-btn x8-btn--ghost x8-btn--sm" data-act="push-off">Turn off</button></div>'
       : '<div class="x8-row"><span class="x8-dot"></span><span class="grow"><b>Alerts are off for this phone</b></span><button class="x8-btn x8-btn--lime x8-btn--sm" data-act="nav" data-to="#/alerts/turn-on">Turn on</button></div>') + '</section>' +
     '<section class="x8-card">' + sw('mute', 'Mute all alerts', 'Pause every RUBIX push notification') + '</section>' +
-    (typeof SPORT_IDS !== 'undefined' ? '<section class="x8-card" id="ns-sports"><h3 class="x8-h3">Sports</h3><p class="x8-sub">Get requests, results and reminders only for the sports you switch on. Chats and calls always come through.</p>' +
+    (typeof SPORT_IDS !== 'undefined' ? '<section class="x8-card" id="ns-sports"><h3 class="x8-h3">Sports</h3><p class="x8-sub">Each sport sends its own alerts: requests, results, reminders, chats and groups. Switch off the sports you don\'t want to hear from. A call ringing right now always comes through.</p>' +
+      (SPORTS[S.sport] ? '<button type="button" class="x8-btn x8-btn--ghost x8-btn--sm mt-s" id="ns-only">' + ico('check', 'ico--xs') + ' Only ' + esc(SPORTS[S.sport].brand) + '</button>' : '') +
       SPORT_IDS.map(s => '<label class="x8-switchrow"><span class="sp-mini">' + sportCourtSVG(s) + '</span><span class="grow"><b>' + esc(SPORTS[s].brand) + '</b><small class="x8-sub">' + esc(SPORTS[s].name) + ' alerts</small></span><input type="checkbox" class="x8-switch ns-sport" data-s="' + s + '"' + (followsSportAlerts(S.meRaw || S.me, s) ? ' checked' : '') + '></label>').join('') + '</section>' : '') +
     '<section class="x8-card" id="ns-types"><h3 class="x8-h3">Alert types</h3>' + NOTIF_KINDS.map(k => sw(k[0], k[1])).join('') + '</section>' +
     '<section class="x8-card">' + sw('quiet', 'Quiet hours', 'Silence alerts overnight (calls still ring)') +
@@ -156,6 +159,8 @@ function mountNotifSettings(el) {
     saveNotifPrefs(n).then(() => toast('Saved', 'ok')).catch(e => toast(friendlyError(e), 'error'));
   }, 400);
   $('#ns-types', el).classList.toggle('is-off', p.mute);
+  const only = $('#ns-only', el);
+  if (only) only.onclick = () => { $$('.ns-sport', el).forEach(i => { i.checked = i.dataset.s === S.sport; }); save(); };
   el.addEventListener('change', save);
 }
 function mountTurnOnAlerts(el) {

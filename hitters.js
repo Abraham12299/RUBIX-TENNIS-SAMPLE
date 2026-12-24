@@ -19,7 +19,7 @@ function hittersAtCourt(courtId) { return (S.hitters || []).filter(h => h.courtI
 function coachCourtIds(uid) { const c = coachOf(uid || S.me.uid); return c && c.status === 'approved' ? (c.courtIds || []) : []; }
 function hitterRequestsForMe() { const mine = coachCourtIds(); return (S.hitters || []).filter(h => mine.includes(h.courtId) && h.coachStatus === 'pending' && h.uid !== S.me.uid); }
 function hitterAdminQueue() { return (S.hitters || []).filter(h => (h.coachStatus === 'approved' || h.coachStatus === 'none') && h.adminStatus === 'pending'); }
-function adminUids() { return Array.from(S.players.values()).filter(p => p.role === 'admin').map(p => p.uid); }
+function adminUids() { return Array.from(((S.raw && S.raw.players && S.raw.players.size) ? S.raw.players : S.players).values()).filter(p => p.role === 'admin').map(p => p.uid); }
 function rateText(h) { return h && Number(h.rate) > 0 ? CURRENCY + ' ' + Number(h.rate).toLocaleString() + '/hr' : 'Free'; }
 
 function stepTag(st, who) {

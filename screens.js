@@ -266,7 +266,7 @@ Object.assign(ACT, {
 /* ============================================================
    CHATS
    ============================================================ */
-function otherInChat(c) { const ids = c.participants || c.id.replace(/^dm_/, '').split('_'); return ids.find(p => p !== S.me.uid) || ids[0]; }
+function otherInChat(c) { const ids = c.participants || dmPeople(c.id); return ids.find(p => p !== S.me.uid) || ids[0]; }
 function chatListHTML(activeId) {
   if (!S.chats.length) return emptyCard('chat', 'No conversations yet', 'Message a player from the map or their profile.');
   return S.chats.map(c => {
@@ -291,7 +291,7 @@ function mountChats(el, params) {
   return () => offs.forEach(f => f && f());
 }
 function mountChatView(el, chatId) {
-  const otherId = (() => { const c = S.chats.find(x => x.id === chatId); return c ? otherInChat(c) : chatId.replace(/^dm_/, '').split('_').find(p => p !== S.me.uid); })();
+  const otherId = (() => { const c = S.chats.find(x => x.id === chatId); return c ? otherInChat(c) : dmPeople(chatId).find(p => p !== S.me.uid); })();
   const headHTML = () => {
     const other = playerById(otherId) || { uid: otherId, name: '…' };
     return '<button class="icon-btn icon-btn--flat chatv__back" data-act="nav" data-to="#/chats" aria-label="Back">' + ico('back') + '</button>' +

@@ -28,7 +28,7 @@ function nameHTML(p, opts) {
   if (!p.handle) return '<span class="nm"><b>' + esc(p.name || 'Player') + '</b>' + (opts.extra ? '<small>' + opts.extra + '</small>' : '') + '</span>';
   return '<span class="nm"><b>@' + esc(p.handle) + '</b><small>' + esc(p.name || '') + (opts.extra ? ' · ' + opts.extra : '') + '</small>' + (opts.prev ? prev : '') + '</span>';
 }
-function playerByHandle(h) { h = cleanHandle(h); return Array.from(S.players.values()).find(p => p.handle === h) || null; }
+function playerByHandle(h) { h = cleanHandle(h); return Array.from(((S.raw && S.raw.players && S.raw.players.size) ? S.raw.players : S.players).values()).find(p => p.handle === h) || null; }
 
 async function handleTaken(h) {
   const s = await db.collection('rubix_handles').doc(h).get().catch(() => null);

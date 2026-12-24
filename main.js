@@ -185,16 +185,20 @@ async function finishOnboarding(btn) {
   await busy(btn, async () => {
     const doc = {
       uid: S.user.uid, name: d.name, nameLower: d.name.toLowerCase(), photo: d.photo || '', cover: '',
-      level: d.level, hand: d.hand, surface: d.surface, city: d.city, region: d.region, bio: d.bio,
+      level: d.sport === 'tennis' ? d.level : '', levels: d.sport === 'tennis' ? {} : { [d.sport]: d.level },
+      hand: d.hand, surface: d.sport === 'tennis' ? d.surface : '', side: d.sport === 'padel' ? d.side : '', city: d.city, region: d.region, bio: d.bio,
       playstyle: d.playstyle, interests: d.interests, role: 'player', isNational: false, banned: false,
-      sports: (d.sportsPlayed && d.sportsPlayed.length ? d.sportsPlayed : ['Tennis']).map(n => ({ Tennis: 'tennis', Padel: 'padel', Pickleball: 'pickle' })[n]).filter(Boolean),
+      sports: [d.sport], notif: { sports: [d.sport] },
       blocked: [], profileComplete: true, createdAt: FV.serverTimestamp(), updatedAt: FV.serverTimestamp()
     };
     try {
       await col('players').doc(S.user.uid).set(doc, { merge: true });
       S.me = { ...doc, uid: S.user.uid };
       OB.d = null; OB.step = 1;
-      toast('Welcome to RUBIX, ' + d.name.split(' ')[0] + ' 🎾', 'ok');
+      // v8.2: start in the sport they signed up for, without the front page
+      S.sport = d.sport; try { localStorage.setItem('rubix-sport', d.sport); sessionStorage.setItem('rubix-sport-picked', '1'); } catch (e) {}
+      if (typeof paintSportBrand === 'function') paintSportBrand();
+      toast('Welcome to ' + SPORTS[d.sport].brand + ', ' + d.name.split(' ')[0], 'ok');
       enterApp(/^#\/(player|item|seller|match|club|g)\//.test(BOOT_HASH) ? BOOT_HASH : '#/discover');
     } catch (e) { toast(friendlyError(e), 'error'); }
   });
@@ -219,9 +223,16 @@ Object.assign(ACT, {
   'ob-toggle': (el) => { readOnboardingInputs(); const a = OB.d[el.dataset.f], i = a.indexOf(el.dataset.v); if (i > -1) a.splice(i, 1); else a.push(el.dataset.v); showOnboarding(); },
   'ob-next': () => {
     readOnboardingInputs();
-    if (OB.step === 1 && OB.d.name.length < 2) return toast('Enter your name to continue.', 'error');
-    if (OB.step === 3 && !OB.d.city) return toast('Enter your city or area.', 'error');
-    OB.step = Math.min(4, OB.step + 1); showOnboarding(); window.scrollTo(0, 0);
+    if (OB.step === 1 && !OB.d.sport) return toast('Pick your sport to continue.', 'error');
+    if (OB.step === 2 && OB.d.name.length < 2) return toast('Enter your name to continue.', 'error');
+    if (OB.step === 4 && !OB.d.city) return toast('Enter your city or area.', 'error');
+    OB.step = Math.min(5, OB.step + 1); showOnboarding(); window.scrollTo(0, 0);
+  },
+  'ob-sport': (el) => { // v8.2: picking the sport sets that sport's level scale and choices
+    const s = el.dataset.v, d = OB.d; if (d.sport === s) return;
+    d.sport = s; d.level = SPORTS[s].level.def.toFixed(1);
+    d.playstyle = [OB_STYLES[s][0]]; d.interests = [s === 'tennis' ? 'Singles' : 'Doubles'];
+    showOnboarding();
   },
   'ob-back': () => { readOnboardingInputs(); OB.step = Math.max(1, OB.step - 1); showOnboarding(); },
   'ob-finish': (el) => finishOnboarding(el)

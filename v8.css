@@ -536,3 +536,18 @@ body.route-sports #view { padding: 0 !important; }
 .shop-sports .seg__b small { opacity: .6; font-weight: 700; }
 .shop-sports .spm { min-width: 18px; height: 18px; font-size: 9px; box-shadow: none; }
 .fchip .spm { min-width: 18px; height: 18px; font-size: 9px; box-shadow: none; margin-right: 2px; }
+
+/* v8.2 sign-up: pick your sport */
+.ob-sports { margin-top: 14px; }
+.ob-sports .sp-card { width: 100%; }
+.ob-sports .sp-card.is-picked { box-shadow: 0 0 0 3px var(--sp-c, #0B3D2E); }
+.ob-sports .sp-card--tennis { --sp-c: var(--sp-tennis); } .ob-sports .sp-card--padel { --sp-c: var(--sp-padel); } .ob-sports .sp-card--pickle { --sp-c: var(--sp-pickle); }
+.ob-tick { flex: none; width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--line, #d9d6cc); display: grid; place-items: center; }
+.is-picked .ob-tick { background: var(--sp-c); border-color: var(--sp-c); color: #fff; }
+.onboard__foot .btn[disabled] { opacity: .45; pointer-events: none; }
+
+/* v8.2 switch sport: pick then confirm */
+.sp-row .sp-radio { flex: none; width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--line, #d0ccc0); }
+.sp-row.is-on .sp-radio { border: 7px solid var(--green, #0B3D2E); }
+#sps-go[disabled] { opacity: .5; }
+.sp-alerts { margin-top: 14px; border-top: 1px solid var(--line, #e4e1d6); padding-top: 12px; }

@@ -36,7 +36,7 @@ const SPORT_FROM_NAME = { Tennis: 'tennis', Padel: 'padel', Pickleball: 'pickle'
 /* ---------- which sport the app is showing ---------- */
 S.sport = (() => { try { return localStorage.getItem('rubix-sport') || 'tennis'; } catch (e) { return 'tennis'; } })();
 if (!SPORTS[S.sport]) S.sport = 'tennis';
-S.raw = { players: new Map(), matches: [], openRequests: [], myRequests: [], courts: [], communities: [], presence: new Map(), coaches: new Map(), hitters: [] };
+S.raw = { chats: [], players: new Map(), matches: [], openRequests: [], myRequests: [], courts: [], communities: [], presence: new Map(), coaches: new Map(), hitters: [] };
 S.osmBySport = {};
 
 function sportOf(d) { return (d && d.sport) || 'tennis'; }
@@ -75,6 +75,20 @@ function sportViewPlayers() {
   S.raw.players = new Map(S.players);
   if (s !== 'tennis') S.players.forEach((p, k) => { const lv = levelIn(p, s); S.players.set(k, Object.assign({}, p, { level: lv === '' ? '–' : lv, tennisLevel: p.level })); });
   if (S.me) { S.meRaw = S.me; if (s !== 'tennis') { const lv = levelIn(S.me, s); S.me = Object.assign({}, S.me, { level: lv === '' ? '–' : lv, tennisLevel: S.meRaw.level }); } }
+  // v8.2: each sport only shows its own players (lookups by id still find everyone, see playerById)
+  if (S.sport !== 'all') S.players.forEach((p, k) => { if ((!S.me || k !== S.me.uid) && !sportsOf(p).includes(s)) S.players.delete(k); });
+}
+/* which sport a chat belongs to: its own tag, its community, the end of a direct chat's id, else tennis */
+function chatSport(c) {
+  if (!c) return 'tennis';
+  if (c.sport) return c.sport;
+  if (c.kind === 'community') { const cm = (S.raw.communities || []).find(x => x.id === c.communityId); if (cm) return sportOf(cm); }
+  const m = /^dm_.*_(padel|pickle)$/.exec(c.id || ''); if (m) return m[1];
+  return 'tennis';
+}
+if (typeof playerById === 'function') {
+  const _playerById = playerById;
+  playerById = function (uid) { return _playerById(uid) || (uid && S.raw && S.raw.players && S.raw.players.get(uid)) || null; };
 }
 function scopeData(kinds) {
   const all = !kinds;
@@ -88,6 +102,7 @@ function scopeData(kinds) {
   if (want('presence')) S.presence = new Map(Array.from(S.raw.presence).filter(([, p]) => inSport(p)));
   if (want('coaches')) S.coaches = new Map(Array.from(S.raw.coaches).filter(([, c]) => S.sport === 'all' || courtSportsOf(c).includes(S.sport)));
   if (want('hitters')) S.hitters = S.raw.hitters.filter(inSport);
+  if (want('chats') && S.raw.chats) S.chats = S.raw.chats.filter(c => S.sport === 'all' || chatSport(c) === S.sport);
   if (want('osm')) S.osmCourts = S.sport === 'all' ? [].concat(...Object.values(S.osmBySport)) : (S.osmBySport[S.sport] || []);
 }
 
@@ -106,7 +121,7 @@ function setSport(s, opts) {
     // you're available for the sport you're looking at
     col('presence').doc(S.me.uid).set({ sport: s, level: S.me.level || '', updatedAt: FV.serverTimestamp() }, { merge: true }).catch(() => {});
   }
-  ['players', 'matches', 'requests', 'myRequests', 'presence', 'courts', 'communities', 'coaches', 'hitters', 'sport'].forEach(k => emit(k));
+  ['players', 'matches', 'requests', 'myRequests', 'presence', 'courts', 'communities', 'coaches', 'hitters', 'chats', 'calls', 'notifs', 'sport'].forEach(k => emit(k));
   if (opts.go) navigate(opts.go);
 }
 function paintSportBrand() {
@@ -171,24 +186,32 @@ function mountSportPicker(el) {
 
 /* first time in a sport: ask the level (it starts their rating in that sport) */
 function openSportLevel(s, done) {
-  const sp = SPORTS[s], L = sp.level;
-  let v = parseFloat(levelIn(S.meRaw || S.me, s)); if (isNaN(v)) v = L.def;
+  const sp = SPORTS[s], L = sp.level, me = S.meRaw || S.me;
+  let v = parseFloat(levelIn(me, s)); if (isNaN(v)) v = L.def;
+  const others = mySports().filter(x => x !== s && followsSportAlerts(me, x)).map(x => SPORTS[x].name.toLowerCase());
   const m = openSheet(
-    '<div class="sp-lvl"><span class="sp-lvl__court">' + sportCourtSVG(s) + '</span><div><h3 class="sheet-title">Welcome to ' + esc(sp.brand) + '</h3>' +
-    '<p class="sheet-sub">What\'s your ' + esc(sp.name.toLowerCase()) + ' level? It helps us match you with the right players. It changes as you play.</p></div></div>' +
+    '<div class="sp-lvl"><span class="sp-lvl__court">' + sportCourtSVG(s) + '</span><div><h3 class="sheet-title">Set up ' + esc(sp.brand) + '</h3>' +
+    '<p class="sheet-sub">A short setup the first time you open ' + esc(sp.name.toLowerCase()) + '. Your other sports stay as they are.</p></div></div>' +
+    '<label class="label">Your ' + esc(sp.name.toLowerCase()) + ' level</label>' +
     '<div class="sp-lvl__val"><b id="spl-v">' + v.toFixed(1) + '</b><span id="spl-l">' + esc(sportLevelLabel(s, v)) + '</span></div>' +
     '<input type="range" class="sp-range" id="spl-r" min="' + L.min + '" max="' + L.max + '" step="' + L.step + '" value="' + v + '" aria-label="' + esc(sp.name) + ' level">' +
     '<div class="sp-range__ends"><span>' + L.min.toFixed(1) + '</span><span>' + esc(L.scale) + '</span><span>' + L.max.toFixed(1) + '</span></div>' +
     '<div class="sp-help">' + LEVEL_HELP[s].map(([a, b]) => '<div><b>' + a + '</b><span>' + esc(b) + '</span></div>').join('') + '</div>' +
-    '<button class="btn btn--dark btn--block btn--lg mt" id="spl-go">Start playing ' + esc(sp.name.toLowerCase()) + '</button>');
+    '<label class="x8-switchrow sp-alerts"><span class="sp-mini">' + sportCourtSVG(s) + '</span><span class="grow"><b>' + esc(sp.brand) + ' alerts</b>' +
+      '<small class="x8-sub">Requests, results, reminders and chats for ' + esc(sp.name.toLowerCase()) + '.' + (others.length ? ' Your ' + esc(others.join(' and ')) + ' alerts stay on.' : '') + '</small></span>' +
+      '<input type="checkbox" class="x8-switch" id="spl-al" checked></label>' +
+    '<button class="btn btn--dark btn--block btn--lg mt" id="spl-go">Start playing ' + esc(sp.name.toLowerCase()) + '</button>' +
+    '<button class="btn btn--ghost btn--block mt-s" id="spl-no">Not now</button>');
   const r = $('#spl-r', m.el);
   r.oninput = () => { const x = parseFloat(r.value); $('#spl-v', m.el).textContent = x.toFixed(1); $('#spl-l', m.el).textContent = sportLevelLabel(s, x); };
+  $('#spl-no', m.el).onclick = () => m.close();
   $('#spl-go', m.el).onclick = (e) => busy(e.currentTarget, async () => {
-    const x = parseFloat(r.value).toFixed(1);
+    const x = parseFloat(r.value).toFixed(1), alerts = $('#spl-al', m.el).checked;
     const upd = { sports: FV.arrayUnion(s), updatedAt: FV.serverTimestamp() };
     if (s === 'tennis') upd.level = x; else upd['levels.' + s] = x;
-    // following a sport also turns on its alerts
-    upd['notif.sports'] = FV.arrayUnion(s);
+    // v8.2: the player chooses whether this sport sends alerts; the others are kept as they were
+    const on = (me && me.notif && Array.isArray(me.notif.sports)) ? me.notif.sports.slice() : sportsOf(me).slice();
+    upd['notif.sports'] = alerts ? Array.from(new Set(on.concat(s))) : on.filter(x2 => x2 !== s);
     try { await col('players').doc(S.me.uid).update(upd); m.close(); done && done(); }
     catch (err) { toast(friendlyError(err), 'error'); }
   });
@@ -200,18 +223,29 @@ function enterSport(s, go) {
   openSportLevel(s, () => setSport(s, { go: go || '#/discover' }));
 }
 function openSportSwitch() {
-  const mine = mySports();
-  const m = openSheet('<h3 class="sheet-title">Switch sport</h3><div class="sp-switch">' + SPORT_IDS.map(s => {
+  // v8.2: tap a sport, then confirm, so a stray tap never changes sport
+  const mine = mySports(), me = S.meRaw || S.me;
+  let pick = S.sport === 'all' ? '' : S.sport;
+  const m = openSheet('<h3 class="sheet-title">Switch sport</h3><p class="sheet-sub">Each sport has its own players, chats and alerts. The shop is shared.</p><div class="sp-switch">' + SPORT_IDS.map(s => {
     const sp = SPORTS[s];
-    return '<button type="button" class="sp-row' + (s === S.sport ? ' is-on' : '') + '" data-s="' + s + '"><span class="sp-row__court">' + sportCourtSVG(s) + '</span>' +
-      '<span class="grow"><b>' + esc(sp.brand) + '</b><small>' + (mine.includes(s) ? 'Your level ' + esc(String(levelIn(S.meRaw || S.me, s) || '–')) : 'Not set up yet · tap to start') + '</small></span>' +
-      (s === S.sport ? ico('check') : ico('chev')) + '</button>';
-  }).join('') + '</div>' + (S.isAdmin ? '<button class="btn btn--ghost btn--block mt-s" data-s="all">' + ico('settings') + ' Admin: all sports</button>' : ''));
+    return '<button type="button" class="sp-row' + (s === pick ? ' is-on' : '') + '" data-s="' + s + '"><span class="sp-row__court">' + sportCourtSVG(s) + '</span>' +
+      '<span class="grow"><b>' + esc(sp.brand) + '</b><small>' + (s === S.sport ? 'You are here' : mine.includes(s) ? 'Your level ' + esc(String(levelIn(me, s) || '–')) : 'Not set up yet') + '</small></span>' +
+      '<span class="sp-radio"></span></button>';
+  }).join('') + '</div>' +
+    '<button class="btn btn--dark btn--block btn--lg mt" id="sps-go" disabled>Choose a sport</button>' +
+    (S.isAdmin ? '<button class="btn btn--ghost btn--block mt-s" data-all="1">' + ico('settings') + ' Admin: all sports</button>' : ''));
+  const go = $('#sps-go', m.el);
+  const paint = () => {
+    $$('.sp-row', m.el).forEach(b => b.classList.toggle('is-on', b.dataset.s === pick));
+    const same = !pick || pick === S.sport;
+    go.disabled = same;
+    go.textContent = same ? 'You are in ' + (SPORTS[S.sport] ? SPORTS[S.sport].brand : 'all sports') : mine.includes(pick) ? 'Go to ' + SPORTS[pick].brand : 'Set up ' + SPORTS[pick].brand;
+  };
+  paint();
   m.el.addEventListener('click', (e) => {
-    const b = e.target.closest('[data-s]'); if (!b) return;
-    m.close();
-    if (b.dataset.s === 'all') { setSport('all', { go: '#/admin' }); return; }
-    if (b.dataset.s !== S.sport) enterSport(b.dataset.s, /^#\/admin/.test(location.hash) ? '#/admin' : null);
+    if (e.target.closest('[data-all]')) { m.close(); setSport('all', { go: '#/admin' }); return; }
+    const b = e.target.closest('.sp-row'); if (b) { pick = b.dataset.s; paint(); return; }
+    if (e.target.closest('#sps-go') && pick && pick !== S.sport) { m.close(); enterSport(pick, /^#\/admin/.test(location.hash) ? '#/admin' : null); }
   });
 }
 Object.assign(ACT, {
@@ -612,9 +646,16 @@ if (typeof notify === 'function') {
   notify = function (toUids, a) {
     a = a || {};
     const sport = a.sport || (SPORT_ALERT_KINDS.includes(a.kind) ? curSport() : null);
-    if (sport) {
-      toUids = [].concat(toUids || []).filter(u => followsSportAlerts(S.raw.players.get(u) || playerById(u), sport));
-      if (!/^RUBIX|·/.test(a.title || '') && sport !== 'tennis') a = Object.assign({}, a, { title: (a.title || '') + ' · ' + SP(sport).name });
+    // chats, groups and calls belong to the sport they happen in (shown only there)
+    const tag = sport || (S.sport !== 'all' && ['messages', 'groups', 'calls', 'call', 'missed', 'join'].includes(a.kind) ? curSport() : null);
+    if (tag) {
+      a = Object.assign({}, a, { sport: tag });
+      // v8.2: a sport that is switched off sends nothing (requests, results, reminders, chats, groups).
+      // Only a call ringing right now still comes through, because someone is waiting on the line.
+      if (!['call'].includes(a.kind)) toUids = [].concat(toUids || []).filter(u => followsSportAlerts(S.raw.players.get(u) || playerById(u), tag));
+      // every alert says which sport it is from
+      const nm = SP(tag).name;
+      if (!String(a.title || '').endsWith(' · ' + nm)) a = Object.assign({}, a, { title: String(a.title || 'RUBIX') + ' · ' + nm });
     }
     if (!toUids.length) return Promise.resolve();
     return _notify(toUids, a);
@@ -628,3 +669,13 @@ ACT['sport-level'] = (el) => openSportLevel(el.dataset.s, () => { toast(SPORTS[e
 onData(() => {
   if (typeof needsSportPick === 'function' && needsSportPick() && location.hash !== '#/sports') location.replace('#/sports');
 });
+
+/* v8.2: opening a chat (from an alert or a link) that belongs to another sport moves you to that sport first */
+if (typeof mountChats === 'function') {
+  const _mountChats = mountChats;
+  mountChats = function (el, params) {
+    const id = params && params.id, c = id && (S.raw.chats || []).find(x => x.id === id);
+    if (c && S.sport !== 'all' && chatSport(c) !== S.sport && mySports().includes(chatSport(c))) setSport(chatSport(c));
+    return _mountChats(el, params);
+  };
+}

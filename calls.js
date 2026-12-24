@@ -40,7 +40,7 @@ function callsStart() {
 function callPartner(c) { return c.from === S.me.uid ? c.to : c.from; }
 function callDur(c) { const s = Math.round((toMs(c.endedAt) - toMs(c.acceptedAt)) / 1000); return s > 0 ? (s >= 60 ? Math.round(s / 60) + ' min' : s + ' s') : ''; }
 function callsListHTML() {
-  const list = S.calls || [];
+  const list = (S.calls || []).filter(c => typeof inSport !== 'function' || inSport(c));
   if (!list.length) return x8Empty('phone', 'No calls yet', 'Call a player from your chat once you have messaged each other.');
   return list.map(c => {
     const other = playerById(callPartner(c)) || { uid: callPartner(c), name: 'Player' };
@@ -72,15 +72,26 @@ async function makePC(callId, mySide) {
   pc.onconnectionstatechange = () => {
     const s = pc.connectionState;
     if (s === 'connected' && !CALL.startAt) { CALL.startAt = nowMs(); paintCall(); }
-    CALL.poor = s === 'disconnected';
-    if (s === 'failed') { CALL.poor = true; try { pc.restartIce(); } catch (e) {} }
+    CALL.poor = s === 'disconnected' || s === 'failed';
+    if (s === 'connected') CALL.poor = false;
+    if (s === 'failed' && mySide === 'from' && !CALL.retried) {
+      CALL.retried = true;
+      (async () => { try { const o = await pc.createOffer({ iceRestart: true }); await pc.setLocalDescription(o); await ref.update({ reneg: { by: S.me.uid, type: 'offer', sdp: o.sdp, n: ++CALL.negN } }); } catch (e) { console.warn('retry', e); } })();
+    }
     paintCall();
   };
   pc.onnegotiationneeded = async () => {
     if (!CALL.startAt || pc.signalingState !== 'stable') return; // the first offer/answer is done by hand
     try { const o = await pc.createOffer(); await pc.setLocalDescription(o); await ref.update({ reneg: { by: S.me.uid, type: 'offer', sdp: o.sdp, n: ++CALL.negN } }); } catch (e) { console.warn('reneg', e); }
   };
-  CALL.unsubs.push(theirs.onSnapshot(s => s.docChanges().forEach(ch => { if (ch.type === 'added') pc.addIceCandidate(new RTCIceCandidate(ch.doc.data())).catch(() => {}); })));
+  // Routes from the other phone can arrive before its offer/answer has been read: keep them and add them afterwards.
+  const waiting = [];
+  const addRoute = (c) => pc.addIceCandidate(new RTCIceCandidate(c)).catch(e => console.warn('route', e && e.message));
+  CALL.flushRoutes = () => { while (waiting.length && pc.remoteDescription) addRoute(waiting.shift()); };
+  CALL.unsubs.push(theirs.onSnapshot(s => s.docChanges().forEach(ch => {
+    if (ch.type !== 'added') return;
+    if (pc.remoteDescription) addRoute(ch.doc.data()); else waiting.push(ch.doc.data());
+  })));
   return pc;
 }
 
@@ -97,7 +108,7 @@ async function startCall(otherUid, kind) {
     CALL.pc = await makePC(ref.id, 'from');
     CALL.local.getTracks().forEach(t => CALL.pc.addTrack(t, CALL.local));
     const offer = await CALL.pc.createOffer(); await CALL.pc.setLocalDescription(offer);
-    await ref.set({ from: S.me.uid, to: otherUid, participants: [S.me.uid, otherUid], kind, status: 'ringing', offer: { type: offer.type, sdp: offer.sdp }, createdAt: FV.serverTimestamp(), expireAt: expireAt() });
+    await ref.set({ from: S.me.uid, to: otherUid, participants: [S.me.uid, otherUid], kind, sport: typeof curSport === 'function' ? curSport() : 'tennis', status: 'ringing', offer: { type: offer.type, sdp: offer.sdp }, createdAt: FV.serverTimestamp(), expireAt: expireAt() });
     CALL.active.status = 'ringing';
     notify([otherUid], { kind: 'call', title: (kind === 'video' ? 'Video call' : 'Voice call') + ' · ' + uname(S.me), body: 'Tap to answer', hash: '#/call/' + ref.id, tag: 'call-' + ref.id, urgent: true, ttl: 45, centre: false });
     playTone('ringback');
@@ -118,7 +129,7 @@ function watchCall(id) {
     if (!s.exists || !CALL.active || CALL.active.id !== id) return;
     const d = s.data();
     if (CALL.active.mine === 'from' && d.answer && CALL.pc && !CALL.pc.currentRemoteDescription) {
-      try { await CALL.pc.setRemoteDescription(new RTCSessionDescription(d.answer)); } catch (e) { console.warn(e); }
+      try { await CALL.pc.setRemoteDescription(new RTCSessionDescription(d.answer)); CALL.flushRoutes && CALL.flushRoutes(); } catch (e) { console.warn(e); }
     }
     if (d.reneg && d.reneg.by !== S.me.uid && d.reneg.n > (CALL.lastNeg || 0) && CALL.pc) {
       CALL.lastNeg = d.reneg.n;
@@ -145,6 +156,7 @@ async function answerCall(id) {
     CALL.pc = await makePC(id, 'to');
     CALL.local.getTracks().forEach(t => CALL.pc.addTrack(t, CALL.local));
     await CALL.pc.setRemoteDescription(new RTCSessionDescription(d.offer));
+    CALL.flushRoutes && CALL.flushRoutes();
     const ans = await CALL.pc.createAnswer(); await CALL.pc.setLocalDescription(ans);
     await ref.update({ answer: { type: ans.type, sdp: ans.sdp }, status: 'accepted', acceptedAt: FV.serverTimestamp() });
     CALL.active.status = 'accepted';
@@ -162,7 +174,7 @@ function endLocal(msg) {
   CALL.unsubs.forEach(u => { try { u(); } catch (e) {} }); CALL.unsubs = [];
   try { CALL.pc && CALL.pc.close(); } catch (e) {}
   try { CALL.local && CALL.local.getTracks().forEach(t => t.stop()); } catch (e) {}
-  Object.assign(CALL, { active: null, pc: null, local: null, remote: null, startAt: 0, muted: false, camOff: false, poor: false, negN: 0, lastNeg: 0 });
+  Object.assign(CALL, { active: null, pc: null, local: null, remote: null, startAt: 0, muted: false, camOff: false, poor: false, negN: 0, lastNeg: 0, retried: false, flushRoutes: null });
   const root = $('#call-root'); if (root) root.innerHTML = '';
   document.body.classList.remove('in-call');
   if (msg) toast(msg);

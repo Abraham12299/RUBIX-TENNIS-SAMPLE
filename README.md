@@ -1,3 +1,40 @@
+# RUBIX TENNIS v8.2 — each sport on its own (24 Dec 2026)
+
+**Upload:** the files in RUBIX-TENNIS-v8.2-update.zip. No Firebase rules change this time.
+
+- **Sports are fully separate.** Inside a sport you only see that sport's players, chats, groups,
+  calls and alerts. The shop is the only shared place. Old chats count as tennis.
+- **Sign-up:** sign in with Google, pick a sport, then a profile for that sport (its own level scale).
+- **Switching sport:** tap a sport, then confirm. The first time in a new sport there is a short setup
+  (level, plus whether to get alerts from that sport). "Not now" backs out.
+- **Alerts per sport:** a switched-off sport sends nothing (requests, results, reminders, chats,
+  groups). Only a call ringing right now still comes through. Every alert names its sport.
+  Notification settings has an "Only RUBIX ..." button to focus on one sport.
+
+# RUBIX TENNIS v8.1 — padel and pickleball (24 Dec 2026)
+
+**Upload:** the files in RUBIX-TENNIS-v8.1-update.zip, keeping their folders, then
+publish `firestore.rules` again (Firestore → Rules → paste → Publish). New file: `sports.js`.
+Nothing changes in Supabase. Your `config.js` is not in the zip, so it stays as it is.
+
+- **Sport front page** after sign-in: RUBIX TENNIS, RUBIX PADEL, RUBIX PICKLE, with the
+  credit "Courtesy of Prince YB, Legon Tennis Court" faint at the bottom. Players can play
+  several sports and switch at the top of the app. Each sport has its own level, map, courts,
+  rankings, matches, communities, hitters and coaches. Old data counts as tennis.
+- **Scoring:** tennis (best of 3/5, tie-break at 6-6, match tie-break to 10, tie-break to 7 or 10),
+  padel (always doubles, golden point, match tie-break), pickleball (games to 11, 15 or 21,
+  win by 2, side-out scoring with the 0-0-2 start, or rally scoring). Doubles results are
+  confirmed by a player of the other team.
+- **Admin** chooses which sport to run, or All sports, and can switch from the top.
+- **Alerts per sport:** Notification settings → Sports. Tennis-only players get tennis alerts only.
+- **Chats:** view-once photos, and edit a message for 15 minutes after sending.
+- **One shop for all sports:** every product shows which sports it suits (T, P, PB or All courts).
+  Shoppers pick All sports, Tennis, Padel or Pickleball. Sellers tick every sport an item fits.
+- **Android fix:** the Discover panel no longer jumps up and sticks when you tap Courts/Players.
+- **RUBIX RALLY:** opened from padel or pickleball, the game uses that court: padel in a glass
+  box, always doubles, with padel rackets; pickleball with the kitchen, paddles and a
+  pickleball, first to 11. Rooms are kept per sport.
+
 # RUBIX TENNIS v8 — what's new and how to switch it on
 
 v8 adds @usernames, WhatsApp-style chats and groups, voice and video calls, hitters,

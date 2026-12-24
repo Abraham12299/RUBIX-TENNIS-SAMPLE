@@ -112,7 +112,7 @@ function msgHTML(m, c, prevSender) {
 }
 function mountChatView(el, chatId) {
   const isDM = chatId.startsWith('dm_');
-  const otherId = isDM ? chatId.replace(/^dm_/, '').split('_').find(p => p !== S.me.uid) : null;
+  const otherId = isDM ? dmPeople(chatId).find(p => p !== S.me.uid) : null;
   const ref = col('chats').doc(chatId);
   let msgs = [], chatDoc = chatById(chatId);
   CH8.reply = null;
@@ -224,8 +224,8 @@ function mountChatView(el, chatId) {
 /* send a text or photo message: makes the chat if needed, notifies the others */
 async function postToChat(chatId, m) {
   const isDM = chatId.startsWith('dm_');
-  if (isDM) { const s = await col('chats').doc(chatId).get().catch(() => null); if (!s || !s.exists) await ensureChat(chatId.replace(/^dm_/, '').split('_').find(p => p !== S.me.uid)); }
-  const c = chatById(chatId) || { id: chatId, participants: isDM ? chatId.replace(/^dm_/, '').split('_') : [] };
+  if (isDM) { const s = await col('chats').doc(chatId).get().catch(() => null); if (!s || !s.exists) await ensureChat(dmPeople(chatId).find(p => p !== S.me.uid)); }
+  const c = chatById(chatId) || { id: chatId, participants: isDM ? dmPeople(chatId) : [] };
   const text = (m.text || '').slice(0, 2000);
   const mentions = Array.from(new Set((text.match(/@([a-z0-9_.]{3,20})/g) || []).map(h => playerByHandle(h)).filter(Boolean).map(p => p.uid)));
   const msg = { senderId: S.me.uid, text, type: m.photo ? 'photo' : 'text', createdAt: FV.serverTimestamp(), expireAt: expireAt() };
@@ -451,7 +451,7 @@ async function createGroup(st) {
   if (st.name.length < 2) return toast('Give the group a name.', 'error');
   const ref = col('chats').doc(), code = randCode(8);
   const members = [S.me.uid].concat(st.sel).slice(0, GROUP_MAX);
-  const doc = { kind: 'group', name: st.name, desc: st.desc, photo: st.photo || '', participants: members, admins: [S.me.uid], createdBy: S.me.uid,
+  const doc = { kind: 'group', sport: typeof curSport === 'function' ? curSport() : 'tennis', name: st.name, desc: st.desc, photo: st.photo || '', participants: members, admins: [S.me.uid], createdBy: S.me.uid,
     settings: { adminsSend: false, adminsEdit: true, approve: !!st.approve, open: !!st.open }, inviteCode: code, city: S.me.city || '',
     pinned: null, lastMessage: uname(S.me) + ' created the group', lastSenderId: S.me.uid, lastRead: { [S.me.uid]: nowMs() },
     createdAt: FV.serverTimestamp(), updatedAt: FV.serverTimestamp(), expireAt: expireAt() };
@@ -739,7 +739,7 @@ async function openCommunityChat(cmId) {
   const id = 'cm_' + cmId, ref = col('chats').doc(id);
   const s = await ref.get().catch(() => null);
   if (!s || !s.exists) {
-    await ref.set({ kind: 'community', communityId: cmId, name: cm.name, participants: [S.me.uid], admins: [cm.headId].concat(cm.assistants || []).filter(Boolean),
+    await ref.set({ kind: 'community', sport: cm.sport || 'tennis', communityId: cmId, name: cm.name, participants: [S.me.uid], admins: [cm.headId].concat(cm.assistants || []).filter(Boolean),
       settings: { adminsSend: false }, pinned: null, lastMessage: '', lastSenderId: '', lastRead: {}, createdAt: FV.serverTimestamp(), updatedAt: FV.serverTimestamp(), expireAt: expireAt() });
   } else if (!(s.data().participants || []).includes(S.me.uid)) {
     await ref.update({ participants: FV.arrayUnion(S.me.uid) });
@@ -763,7 +763,7 @@ Object.assign(ACT, {
   'chat-photo': () => { const id = (location.hash.match(/#\/chat\/([\w-]+)/) || [])[1]; if (id) openPhotoSend(id); },
   'cm-chat': (el) => openCommunityChat(el.dataset.id),
   'chat-more': (el) => {
-    const chatId = el.dataset.id, otherId = chatId.replace(/^dm_/, '').split('_').find(p => p !== S.me.uid), c = chatById(chatId) || { id: chatId };
+    const chatId = el.dataset.id, otherId = dmPeople(chatId).find(p => p !== S.me.uid), c = chatById(chatId) || { id: chatId };
     const muted = chatMuted(c);
     const sh = openSheet('<div class="x8-sheetmenu">' +
       '<button data-v="invite">' + ico('send') + ' Invite to play</button><button data-v="score">' + ico('live') + ' Score a match</button>' +

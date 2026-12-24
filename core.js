@@ -383,6 +383,7 @@ function startData() {
       }
     });
     chatsSeen = now;
+    if (typeof scopeData === 'function') { S.raw.chats = S.chats; scopeData(['chats']); }
     emit('chats');
   }, warn('chats')));
 
@@ -675,7 +676,8 @@ function parseScoreText(text) { // "6-4 3-6 7-5" -> [[6,4],[3,6],[7,5]]
 /* ============================================================
    CHAT HELPERS
    ============================================================ */
-function dmId(a, b) { return 'dm_' + [a, b].sort().join('_'); }
+function dmId(a, b, sport) { sport = sport || (typeof curSport === 'function' ? curSport() : 'tennis'); return 'dm_' + [a, b].sort().join('_') + (sport === 'tennis' ? '' : '_' + sport); } // v8.2: one chat per sport
+function dmPeople(id) { return String(id || '').replace(/^dm_/, '').split('_').filter(x => x !== 'padel' && x !== 'pickle'); }
 async function ensureChat(otherUid) {
   const id = dmId(S.me.uid, otherUid);
   const ref = col('chats').doc(id);
@@ -769,58 +771,71 @@ async function loadMyProfile() {
 const OB = { step: 1, d: null };
 function blankDraft() {
   const u = S.user || {};
-  return { photo: u.photoURL || '', name: u.displayName || '', level: '3.5', hand: 'Right', surface: 'Hard', city: '', region: 'Greater Accra', bio: '', playstyle: ['Baseliner'], interests: ['Singles'], sportsPlayed: [({ tennis: 'Tennis', padel: 'Padel', pickle: 'Pickleball' })[typeof curSport === 'function' ? curSport() : 'tennis'] || 'Tennis'] };
+  // v8.2: no sport is chosen for the player: step 1 asks
+  return { sport: '', photo: u.photoURL || '', name: u.displayName || '', level: '3.5', hand: 'Right', surface: 'Hard', side: 'Either', city: '', region: 'Greater Accra', bio: '', playstyle: [], interests: [] };
 }
+const OB_STYLES = { tennis: PLAYSTYLES, padel: ['Wall defender', 'Net player', 'All-court', 'Lob specialist', 'Smash hunter'], pickle: ['Dinker', 'Banger', 'All-court', 'Third-shot dropper', 'Speed-up player'] };
+const OB_INTERESTS = { tennis: INTERESTS, padel: INTERESTS.filter(x => x !== 'Singles'), pickle: INTERESTS };
+
 function onboardingHTML() {
   if (!OB.d) OB.d = blankDraft();
   const d = OB.d, step = OB.step;
-  const prog = [1, 2, 3, 4].map(n => '<div class="ob-prog__seg ' + (n < step ? 'is-done' : n === step ? 'is-on' : '') + '"></div>').join('');
+  const prog = [1, 2, 3, 4, 5].map(n => '<div class="ob-prog__seg ' + (n < step ? 'is-done' : n === step ? 'is-on' : '') + '"></div>').join('');
   let body = '', foot = '';
   const chips = (field, values, multi) => '<div class="chips-wrap">' + values.map(v => {
     const on = multi ? d[field].includes(v) : d[field] === v;
     return '<button type="button" class="fchip ' + (on ? 'is-on' : '') + '" data-act="ob-' + (multi ? 'toggle' : 'set') + '" data-f="' + field + '" data-v="' + esc(v) + '">' + esc(v) + (field === 'hand' ? '-handed' : '') + '</button>';
   }).join('') + '</div>';
 
+  const SPd = d.sport && typeof SPORTS !== 'undefined' ? SPORTS[d.sport] : null;
   if (step === 1) {
-    body = '<div class="eyebrow">STEP 1 OF 4</div><h1 class="ob-title">Your photo &amp; name</h1>' +
+    body = '<div class="eyebrow">STEP 1 OF 5</div><h1 class="ob-title">What do you play?</h1>' +
+      '<p class="ob-sub">Pick your main sport. Your profile, level and players will match it. You can add the other sports later from the top of the app.</p>' +
+      '<div class="sp-cards ob-sports">' + (typeof SPORT_IDS !== 'undefined' ? SPORT_IDS : []).map(s => '<button type="button" class="sp-card sp-card--' + s + (d.sport === s ? ' is-picked' : '') + '" data-act="ob-sport" data-v="' + s + '">' +
+        '<span class="sp-card__court">' + sportCourtSVG(s) + '</span><span class="sp-card__txt"><b>' + esc(SPORTS[s].brand) + '</b><small>' + esc(SPORTS[s].blurb) + '</small></span>' +
+        '<span class="ob-tick">' + (d.sport === s ? ico('check') : '') + '</span></button>').join('') + '</div>';
+    foot = '<button class="btn btn--ghost" data-act="signout">Sign out</button><button class="btn btn--dark" data-act="ob-next"' + (d.sport ? '' : ' disabled') + '>Continue</button>';
+  }
+  if (step === 2) {
+    body = '<div class="eyebrow">STEP 2 OF 5</div><h1 class="ob-title">Your photo &amp; name</h1>' +
       '<p class="ob-sub">A clear photo helps players recognise you at the court.</p>' +
       '<button type="button" class="ob-avatar ' + (d.photo ? 'has-photo' : '') + '" data-act="ob-photo">' +
         (d.photo ? '<img src="' + esc(d.photo) + '" alt="" referrerpolicy="no-referrer">' : ico('camera')) +
         '<span>' + (d.photo ? 'Change photo' : 'Add photo') + '</span></button>' +
       '<label class="label">Full name</label><input class="input" id="ob-name" value="' + esc(d.name) + '" placeholder="e.g. Ama Owusu" autocomplete="name" maxlength="40">';
-    foot = '<button class="btn btn--ghost" data-act="signout">Sign out</button><button class="btn btn--dark" data-act="ob-next">Continue</button>';
-  }
-  if (step === 2) {
-    const pct = ((parseFloat(d.level) - 1) / 5) * 100;
-    body = '<div class="eyebrow">STEP 2 OF 4</div><h1 class="ob-title">Your game</h1>' +
-      '<p class="ob-sub">We use this to match you with players at the right level.</p>' +
-      '<label class="label">Sports you play</label>' + chips('sportsPlayed', ['Tennis', 'Padel', 'Pickleball'], true) +
-      '<p class="muted small">Padel and pickleball levels are asked the first time you open them.</p>' +
-      '<label class="label">Tennis level (NTRP)</label>' +
-      '<div class="slider"><div class="slider__track"><div class="slider__fill" style="width:' + pct + '%"></div><div class="slider__thumb" style="left:' + pct + '%"></div>' +
-      '<input type="range" min="1" max="6" step="0.5" value="' + d.level + '" id="ob-level" aria-label="NTRP rating"></div>' +
-      '<div class="slider__label"><b>' + parseFloat(d.level).toFixed(1) + '</b> · ' + levelLabel(d.level) + '</div></div>' +
-      '<label class="label">Dominant hand</label>' + chips('hand', ['Right', 'Left']) +
-      '<label class="label">Favourite surface</label>' + chips('surface', SURFACES);
     foot = '<button class="btn btn--ghost" data-act="ob-back">Back</button><button class="btn btn--dark" data-act="ob-next">Continue</button>';
   }
-  if (step === 3) {
-    body = '<div class="eyebrow">STEP 3 OF 4</div><h1 class="ob-title">Where do you play?</h1>' +
+  if (step === 3 && SPd) {
+    const L = SPd.level, lv = parseFloat(d.level), pct = ((lv - L.min) / (L.max - L.min)) * 100;
+    body = '<div class="eyebrow">STEP 3 OF 5</div><h1 class="ob-title">Your ' + esc(SPd.name.toLowerCase()) + ' game</h1>' +
+      '<p class="ob-sub">We use this to match you with ' + esc(SPd.name.toLowerCase()) + ' players at the right level. It changes as you play.</p>' +
+      '<label class="label">' + (d.sport === 'tennis' ? 'Tennis level (NTRP)' : esc(SPd.name) + ' level') + '</label>' +
+      '<div class="slider"><div class="slider__track"><div class="slider__fill" style="width:' + pct + '%"></div><div class="slider__thumb" style="left:' + pct + '%"></div>' +
+      '<input type="range" min="' + L.min + '" max="' + L.max + '" step="' + L.step + '" value="' + d.level + '" id="ob-level" aria-label="' + esc(SPd.name) + ' level"></div>' +
+      '<div class="slider__label"><b>' + lv.toFixed(1) + '</b> · ' + esc(sportLevelLabel(d.sport, lv)) + '</div></div>' +
+      '<div class="sp-help">' + LEVEL_HELP[d.sport].map(([a, b]) => '<div><b>' + a + '</b><span>' + esc(b) + '</span></div>').join('') + '</div>' +
+      '<label class="label">Dominant hand</label>' + chips('hand', ['Right', 'Left']) +
+      (d.sport === 'tennis' ? '<label class="label">Favourite surface</label>' + chips('surface', SURFACES) : '') +
+      (d.sport === 'padel' ? '<label class="label">Which side do you play?</label>' + chips('side', ['Left', 'Right', 'Either']) : '');
+    foot = '<button class="btn btn--ghost" data-act="ob-back">Back</button><button class="btn btn--dark" data-act="ob-next">Continue</button>';
+  }
+  if (step === 4) {
+    body = '<div class="eyebrow">STEP 4 OF 5</div><h1 class="ob-title">Where do you play?</h1>' +
       '<p class="ob-sub">Used to suggest nearby players and courts. Your exact location is never shown.</p>' +
       '<div class="form-row"><div><label class="label">City / area</label><input class="input" id="ob-city" value="' + esc(d.city) + '" placeholder="e.g. East Legon"></div>' +
       '<div><label class="label">Region</label><select class="input" id="ob-region">' + REGIONS.map(r => '<option ' + (d.region === r ? 'selected' : '') + '>' + r + '</option>').join('') + '</select></div></div>' +
       '<label class="label">Short bio</label><textarea class="input" id="ob-bio" maxlength="240" rows="3" placeholder="What\'s your game like? What are you looking for?">' + esc(d.bio) + '</textarea>' +
-      '<label class="label">Playstyle</label>' + chips('playstyle', PLAYSTYLES, true) +
-      '<label class="label">Looking for</label>' + chips('interests', INTERESTS, true);
+      '<label class="label">Playstyle</label>' + chips('playstyle', OB_STYLES[d.sport] || PLAYSTYLES, true) +
+      '<label class="label">Looking for</label>' + chips('interests', OB_INTERESTS[d.sport] || INTERESTS, true);
     foot = '<button class="btn btn--ghost" data-act="ob-back">Back</button><button class="btn btn--dark" data-act="ob-next">Continue</button>';
   }
-  if (step === 4) {
+  if (step === 5) {
     const preview = { uid: S.user.uid, name: d.name, photo: d.photo };
-    body = '<div class="eyebrow">STEP 4 OF 4</div><h1 class="ob-title">All set, ' + esc(d.name.split(' ')[0] || 'friend') + '</h1>' +
+    body = '<div class="eyebrow">STEP 5 OF 5</div><h1 class="ob-title">All set, ' + esc(d.name.split(' ')[0] || 'friend') + '</h1>' +
       '<p class="ob-sub">This is how other players will see you. You can edit it any time.</p>' +
       '<div class="card card--pad"><div class="row-flex">' + avatarHTML(preview, 'xl') +
         '<div class="grow"><div class="h2">' + esc(d.name) + '</div><div class="muted small">' + ico('pin', 'ico--xs') + ' ' + esc(d.city || '—') + ' · ' + esc(d.region) + '</div>' +
-        '<div class="badges"><span class="badge badge--green">NTRP ' + d.level + '</span><span class="badge">' + d.hand + '-handed</span><span class="badge">' + d.surface + '</span></div></div></div>' +
+        '<div class="badges">' + (SPd ? '<span class="badge badge--green">' + esc(SPd.brand) + '</span>' : '') + '<span class="badge badge--green">' + (d.sport === 'tennis' ? 'NTRP ' : 'Level ') + d.level + '</span><span class="badge">' + d.hand + '-handed</span>' + (d.sport === 'tennis' ? '<span class="badge">' + d.surface + '</span>' : d.sport === 'padel' && d.side !== 'Either' ? '<span class="badge">' + d.side + ' side</span>' : '') + '</div></div></div>' +
         (d.bio ? '<p class="bio">' + esc(d.bio) + '</p>' : '') +
         '<div class="badges">' + d.playstyle.concat(d.interests).map(x => '<span class="badge">' + esc(x) + '</span>').join('') + '</div>' +
       '</div>';
