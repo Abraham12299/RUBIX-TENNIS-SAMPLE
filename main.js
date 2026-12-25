@@ -25,6 +25,7 @@ const ROUTES = [
   [/^#\/seller\/([\w-]+)$/, (el, m) => mountSeller(el, { uid: m[1] }), { tab: 'shop' }],
   [/^#\/sell$/, (el) => mountSell(el), { tab: 'shop' }],
   [/^#\/sell\/new$/, (el) => mountListingEditor(el, {}), { tab: 'shop' }],
+  [/^#\/sell\/bulk$/, (el) => mountBulkSell(el), { tab: 'shop' }],
   [/^#\/sell\/edit\/([\w-]+)$/, (el, m) => mountListingEditor(el, { id: m[1] }), { tab: 'shop' }],
   [/^#\/id$/, (el) => mountIdCard(el), { tab: 'me' }],
   [/^#\/coach$/, (el) => mountCoach(el), { tab: 'me' }],

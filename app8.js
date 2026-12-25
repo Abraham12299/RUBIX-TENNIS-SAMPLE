@@ -4,7 +4,7 @@
    updates without a forced refresh · admin feature switches
    (RUBIX RALLY) · small shared helpers for the v8 screens.
    ============================================================ */
-const APP_VERSION = '8.2.2';
+const APP_VERSION = '8.4.0';
 window.ACT = window.ACT || {};
 Object.assign(COL, {
   notifs: 'rubix_notifs', calls: 'rubix_calls', hitters: 'rubix_hitters',

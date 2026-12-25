@@ -788,6 +788,7 @@ function mountCourt(el, params) {
   if (params.id && !String(params.id).startsWith('osm-')) {
     col('courts').doc(params.id).collection('photos').doc('main').get().then(s => { courtPhotos = s.exists ? (s.data().photos || []) : []; draw(); }).catch(() => {});
   }
+  if (typeof loadCourtReviews === 'function') { loadCourtReviews(params.id); loadMyClaim(params.id); }
   const draw = () => {
     const c = courtById(params.id);
     if (miniMap) { miniMap.remove(); miniMap = null; }
@@ -802,11 +803,13 @@ function mountCourt(el, params) {
         (c.notes ? '<p class="bio">' + esc(c.notes) + '</p>' : '') + '</div>' +
       courtHoursPricesHTML(c) + (typeof courtHittersHTML === 'function' ? courtHittersHTML(c) : '') +
       courtContactHTML(c) + courtCoachesHTML(c) +
+      (typeof courtReviewsHTML === 'function' ? courtReviewsHTML(c) : '') +
       '<button class="btn btn--dark btn--block btn--lg mt" data-act="find-partner" data-court="' + c.id + '">' + ico('search') + ' Find a partner here</button>' +
       '<a class="btn btn--ghost btn--block mt-s" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=' + c.lat + ',' + c.lng + '">' + ico('nav') + ' Directions</a>' +
       (live.length ? '<div class="sec">Live here</div>' + live.map(m => scoreboardHTML(m, { link: true })).join('') : '') +
       '<div class="sec">Available nearby <small>' + near.length + '</small></div>' +
       (near.length ? '<div class="card">' + near.map(p => playerRow(p, distanceTo(p.uid), true)).join('') + '</div>' : '<p class="muted small">No one is available near this court right now.</p>') +
+      (typeof courtClaimReportHTML === 'function' ? courtClaimReportHTML(c) : '') +
       (S.isAdmin && !c.duke ? '<div class="sec">Admin</div><div class="btn-row">' + (c.status === 'pending' ? '<button class="btn btn--primary" data-act="court-approve" data-id="' + c.id + '">Approve</button>' : '') + '<button class="btn btn--ghost" data-act="nav" data-to="#/admin/courts/' + c.id + '">' + ico('edit') + ' Edit in admin</button><button class="btn btn--danger" data-act="court-delete" data-id="' + c.id + '">Delete</button></div>' : '') +
     '</div>';
     if (window.L && c.lat != null) {
@@ -817,28 +820,31 @@ function mountCourt(el, params) {
     }
   };
   draw();
-  const off = onData(k => { if (['courts', 'presence', 'matches', 'coaches', 'hitters', 'chats'].includes(k)) draw(); });
+  const off = onData(k => { if (['courts', 'presence', 'matches', 'coaches', 'hitters', 'chats', 'courtReviews', 'sport'].includes(k)) draw(); });
   const tick = setInterval(draw, 5 * 60000); // keeps "Open now" right
   return () => { off(); clearInterval(tick); if (miniMap) miniMap.remove(); };
 }
 function openCourtSubmit(pre) {
   pre = pre || {};
-  const surf = SURFACES.find(x => (pre.surface || '').toLowerCase().includes(x.toLowerCase()));
-  const st = { lat: null, lng: null, surface: surf || 'Hard' };
+  const SURF = typeof sportSurfaces === 'function' ? sportSurfaces() : SURFACES;
+  const surf = SURF.find(x => (pre.surface || '').toLowerCase().includes(x.toLowerCase()));
+  const st = { lat: null, lng: null, surface: surf || SURF[0] };
   const m = openSheet('<h3 class="sheet-title">Add a court</h3><p class="sheet-sub">' + (S.isAdmin ? 'As admin, it goes live immediately.' : 'An admin reviews it before it appears for everyone.') + '</p>' +
     '<label class="label">Court name</label><input class="input" id="cs-name" placeholder="e.g. Legon Sports Stadium courts" value="' + esc(pre.name || '') + '">' +
     '<label class="label">Address / landmark</label><input class="input" id="cs-addr" placeholder="Street, area">' +
     '<label class="label">Location — tap the map to drop the pin</label><div class="court-map court-map--pick" id="csMap"></div>' +
     '<button type="button" class="btn btn--ghost btn--sm mt-s" id="cs-here">' + ico('locate') + ' Use my location</button>' +
-    '<label class="label">Surface</label><div class="chips-wrap">' + SURFACES.map(s => '<button type="button" class="fchip" data-s="' + s + '">' + s + '</button>').join('') + '</div>' +
+    '<label class="label">Surface</label><div class="chips-wrap">' + (typeof sportSurfaces === 'function' ? sportSurfaces() : SURFACES).map(s => '<button type="button" class="fchip" data-s="' + s + '">' + s + '</button>').join('') + '</div>' +
     '<div class="form-row"><div><label class="label">Number of courts</label><input class="input" id="cs-count" type="number" min="1" max="40" value="' + (pre.courtCount || 2) + '"></div><div><label class="label">Hours</label><input class="input" id="cs-hours" placeholder="6am – 9pm"></div></div>' +
     '<label class="row-flex mt-s small"><input type="checkbox" id="cs-lights"> Floodlights for night play</label>' +
+    '<label class="label">Cover</label><div class="chips-wrap" id="cs-cover">' + ['Open air', 'Roofed', 'Indoor'].map(o => '<button type="button" class="fchip' + (o === 'Open air' ? ' is-on' : '') + '" data-cover="' + o + '">' + o + '</button>').join('') + '</div>' +
     '<label class="label">Notes</label><textarea class="input" id="cs-notes" rows="2" maxlength="300" placeholder="Fees, parking, how to book…"></textarea>' +
     '<label class="label">Photos (up to ' + COURT_PHOTOS_MAX + ' — the first is the cover)</label><div class="photos" id="cs-photos"></div>' +
     (S.isAdmin ? courtContactFields({}) : '') +
     '<button class="btn btn--dark btn--block btn--lg mt" id="cs-go">' + (S.isAdmin ? 'Add court' : 'Submit for review') + '</button>', { wide: true });
   const paintS = () => $$('[data-s]', m.el).forEach(b => b.classList.toggle('is-on', b.dataset.s === st.surface));
   paintS(); m.el.addEventListener('click', e => { const b = e.target.closest('[data-s]'); if (b) { st.surface = b.dataset.s; paintS(); } });
+  m.el.addEventListener('click', e => { const b = e.target.closest('[data-cover]'); if (b) $$('[data-cover]', m.el).forEach(x => x.classList.toggle('is-on', x === b)); });
   const photos = bindCourtPhotos($('#cs-photos', m.el), []);
   let map = null, marker = null;
   const setPin = (lat, lng) => { st.lat = lat; st.lng = lng; if (marker) marker.setLatLng([lat, lng]); else marker = L.marker([lat, lng], { draggable: true, icon: L.divIcon({ className: 'mk', html: '<div class="mpin mpin--court is-sel">' + ico('ball') + '</div>', iconSize: [34, 34], iconAnchor: [17, 17] }) }).addTo(map).on('dragend', ev => { const ll = ev.target.getLatLng(); st.lat = ll.lat; st.lng = ll.lng; }); };
@@ -859,7 +865,7 @@ function openCourtSubmit(pre) {
       const pics = photos.list();
       const thumb = pics.length ? await compressDataUrl(pics[0], 420, 0.7) : '';
       const ref = await col('courts').add({ sports: [(typeof curSport === 'function' ? curSport() : 'tennis')], name, address: $('#cs-addr', m.el).value.trim(), lat: st.lat, lng: st.lng, surface: st.surface, thumb, photoCount: pics.length,
-        courtCount: parseInt($('#cs-count', m.el).value, 10) || 1, hours: $('#cs-hours', m.el).value.trim(), lights: $('#cs-lights', m.el).checked,
+        courtCount: parseInt($('#cs-count', m.el).value, 10) || 1, hours: $('#cs-hours', m.el).value.trim(), lights: $('#cs-lights', m.el).checked, cover: (($('#cs-cover .is-on', m.el) || {}).dataset || {}).cover || 'Open air',
         notes: $('#cs-notes', m.el).value.trim(), status: S.isAdmin ? 'approved' : 'pending', submittedBy: S.me.uid, createdAt: FV.serverTimestamp(),
         ...(S.isAdmin ? readCourtContact(m.el) : {}) });
       if (pics.length) await ref.collection('photos').doc('main').set({ photos: pics });

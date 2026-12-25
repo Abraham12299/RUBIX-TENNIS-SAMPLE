@@ -282,6 +282,7 @@ function mountDiscover(el) {
         '<button class="avail-pill" id="availPill" data-act="toggle-available"></button>' +
         '<button class="icon-btn map-top__me" data-act="nav" data-to="#/me">' + avatarHTML(S.me, 'xs') + '</button>' +
       '</div>' +
+      (typeof placeBarHTML === 'function' ? placeBarHTML() : '') +
       '<div class="map-fabs"><button class="icon-btn" data-act="map-locate" aria-label="My location">' + ico('locate') + '</button></div>' +
       '<aside class="panel" id="panel">' +
         '<button type="button" class="panel__grab" id="panelGrab" aria-label="Show or hide the panel"><span></span><b class="panel__hint" id="panelHint"></b></button>' +
@@ -298,7 +299,7 @@ function mountDiscover(el) {
   if (!S.myLoc && !S.locDenied) getLocation(false).then(loc => { if (loc && DISC.map) DISC.map.setView([loc.lat, loc.lng], 14); });
 
   const off = onData(kind => {
-    if (['players', 'presence', 'myLoc', 'courts', 'tick', 'matches', 'vendors', 'listings', 'coaches', 'communities', 'hitters'].includes(kind)) { refreshMarkers(); renderPanel(); renderAvailPill(); }
+    if (['players', 'presence', 'myLoc', 'courts', 'tick', 'matches', 'vendors', 'listings', 'coaches', 'communities', 'hitters', 'courtReviews'].includes(kind)) { refreshMarkers(); renderPanel(); renderAvailPill(); }
     if (kind === 'features') renderPanel();
     if (kind === 'notifs') { const n = typeof unreadNotifs === 'function' ? unreadNotifs() : 0; $$('#panelBody .bell-btn').forEach(b => { const x = b.querySelector('.nbadge'); if (x) x.remove(); if (n) b.insertAdjacentHTML('beforeend', '<span class="nbadge">' + Math.min(9, n) + '</span>'); }); }
     if (kind === 'myRequests' || kind === 'requests' || kind.startsWith('accepted:')) { renderPanel(); refreshRadar(); }
@@ -526,7 +527,8 @@ function snoozedInvites() {
 }
 function homePanel() {
   const players = Array.from(S.players.values()).filter(p => p.uid !== S.me.uid && !banActive(p) && !isBlocked(p.uid));
-  const avail = players.filter(p => isAvailable(p.uid)).map(p => ({ p, d: distanceTo(p.uid) })).sort((a, b) => (a.d ?? 999) - (b.d ?? 999));
+  const pref = DISC.place || null; // v8.3: distances from a searched place
+  const avail = players.filter(p => isAvailable(p.uid)).map(p => ({ p, d: pref ? haversineKm(playerLoc(p.uid), pref) : distanceTo(p.uid) })).sort((a, b) => (a.d ?? 999) - (b.d ?? 999));
   const best = (avail.length ? avail.map(x => x.p) : players).map(p => ({ p, s: matchScore(S.me, p) })).sort((a, b) => b.s - a.s)[0];
   const liveNow = watchableLive();
   const f = DISC.filter;
@@ -534,11 +536,13 @@ function homePanel() {
   let list = '';
   if (f === 'players') {
     list = (avail.length
-      ? '<div class="sec">Available now <small>' + avail.length + '</small></div>' + avail.map(x => playerRow(x.p, x.d, true)).join('')
+      ? '<div class="sec">' + (pref ? 'Available near ' + esc(pref.name) : 'Available now') + ' <small>' + avail.length + '</small></div>' + avail.map(x => playerRow(x.p, x.d, true)).join('')
       : '<div class="empty-card">' + ico('users', 'ico--lg') + '<b>No one is available nearby yet</b><span>Go available yourself, send a request, or invite a player below.</span></div>') +
       coachesSectionHTML() +
       (players.length ? '<div class="sec">Invite a player <small>' + Math.min(players.length, 30) + '</small></div>' +
         players.filter(p => !isAvailable(p.uid)).map(p => ({ p, s: matchScore(S.me, p) })).sort((a, b) => b.s - a.s).slice(0, 30).map(x => playerRow(x.p, null, false)).join('') : '');
+  } else if (f === 'courts' && typeof courtsListHTML === 'function') {
+    list = courtsListHTML();
   } else if (f === 'courts') {
     const cs = allCourts().map(c => ({ c, d: haversineKm(S.myLoc, c) })).sort((a, b) => (a.d ?? 999) - (b.d ?? 999));
     const ref = S.myLoc || (DISC.map ? DISC.map.getCenter() : null);
@@ -556,6 +560,10 @@ function homePanel() {
     list = liveNow.length ? liveNow.map(miniMatchRow).join('') : '<div class="empty-card">' + ico('live', 'ico--lg') + '<b>No live matches right now</b><span>Start one from the Live tab and friends can follow every point.</span></div>';
   }
 
+  // v8.3: while looking at a searched place, the list comes first (no greeting or shortcuts)
+  if (DISC.place) return '<div class="seg seg--sm">' +
+      [['courts', 'Courts'], ['players', 'Players']].map(([v, l]) => '<button class="seg__b ' + (f === v ? 'is-on' : '') + '" data-act="disc-filter" data-v="' + v + '">' + l + '</button>').join('') +
+    '</div><div class="list">' + (f === 'players' ? list : (typeof courtsListHTML === 'function' ? courtsListHTML() : list)) + '</div>';
   const locBanner = !S.myLoc ? '<button class="loc-banner" data-act="map-locate">' + ico('locate') + '<span><b>' + (S.locDenied ? 'Location is off' : 'Show players near you') + '</b>' +
       (S.locDenied ? 'Allow location for this site in your browser settings, then tap here.' : 'Tap to use your location for distances and nearby courts.') + '</span></button>' : '';
   return locBanner + '<div class="panel__head">' +
@@ -590,7 +598,7 @@ function playerRow(p, d, avail) {
   return '<div class="row" data-act="disc-select" data-type="player" data-id="' + p.uid + '">' +
     avatarHTML(p, 'sm') +
     '<div class="row__main"><div class="row__t">' + esc(p.name) + '<span class="lvl">' + esc(p.level) + '</span></div>' +
-    '<div class="row__s">' + (avail ? '<span class="dot dot--on"></span>Available' + (d != null ? ' · ' + fmtKm(d) : '') : esc(p.city || p.region || '')) + ' · ' + ms + '% match</div></div>' +
+    '<div class="row__s">' + (avail ? '<span class="dot dot--on"></span>Available' + (d != null ? ' · ' + fmtKm(d) + (typeof placeSuffix === 'function' ? placeSuffix() : '') : '') : esc(p.city || p.region || '')) + ' · ' + ms + '% match</div></div>' +
     '<button class="btn btn--sm ' + (avail ? 'btn--primary' : 'btn--ghost') + '" data-act="invite" data-id="' + p.uid + '">Invite</button>' +
   '</div>';
 }
@@ -598,8 +606,8 @@ function courtRow(c, d) {
   const near = Array.from(S.presence.entries()).filter(([uid, p]) => uid !== S.me.uid && presenceFresh(p) && haversineKm(p, c) != null && haversineKm(p, c) < 3).length;
   return '<div class="row" data-act="disc-select" data-type="court" data-id="' + c.id + '">' +
     '<div class="sq">' + ico('ball') + '</div>' +
-    '<div class="row__main"><div class="row__t">' + esc(c.name) + (c.status === 'pending' ? '<span class="badge badge--amber">Pending</span>' : '') + (c.duke ? '<span class="badge">DUKETENNIS</span>' : '') + (c.osm ? '<span class="badge badge--soft">Unverified</span>' : '') + '</div>' +
-    '<div class="row__s">' + esc(c.surface || 'Court') + (d != null ? ' · ' + fmtKm(d) : '') + (near ? ' · <span class="dot dot--on"></span>' + near + ' nearby' : '') + '</div></div>' +
+    '<div class="row__main"><div class="row__t">' + esc(c.name) + (c.status === 'pending' ? '<span class="badge badge--amber">Pending</span>' : '') + (c.duke ? '<span class="badge">DUKETENNIS</span>' : '') + (c.verified ? '<span class="badge badge--green">' + ico('check', 'ico--xs') + ' Verified club</span>' : '') + (c.osm ? '<span class="badge badge--soft">Unverified</span>' : '') + '</div>' +
+    '<div class="row__s">' + (typeof courtStarsInline === 'function' ? courtStarsInline(c) : '') + esc(c.surface || 'Court') + (c.cover && c.cover !== 'Open air' ? ' · ' + esc(c.cover) : '') + (d != null ? ' · ' + fmtKm(d) + (typeof placeSuffix === 'function' ? placeSuffix() : '') : '') + (near ? ' · <span class="dot dot--on"></span>' + near + ' nearby' : '') + '</div></div>' +
     ico('chev', 'muted') + '</div>';
 }
 function listingRow(l, d) {
@@ -655,12 +663,15 @@ function selectedCard() {
   }
   const c = courtById(sel.id);
   if (!c) { DISC.selected = null; return homePanel(); }
+  if (typeof loadCourtReviews === 'function') loadCourtReviews(c.id);
+  const rs = typeof ratingSummary === 'function' && !c.osm ? ratingSummary(c.id) : null;
   const d = haversineKm(S.myLoc, c);
   const near = Array.from(S.players.values()).filter(p => p.uid !== S.me.uid && isAvailable(p.uid) && haversineKm(playerLoc(p.uid), c) != null && haversineKm(playerLoc(p.uid), c) < 3);
   return '<div class="sel">' +
     '<button class="icon-btn icon-btn--flat sel__x" data-act="disc-clear" aria-label="Close">' + ico('close') + '</button>' +
     (c.thumb ? '<div class="sel__photo" data-act="nav" data-to="#/court/' + c.id + '"><img src="' + esc(c.thumb) + '" alt=""></div>' : '') +
     '<div class="sel__hero"><div class="sq sq--lg">' + ico('ball') + '</div><div class="grow"><div class="sel__name">' + esc(c.name) + '</div>' +
+    (rs ? '<div class="sel__rating">' + starsHTML(rs.avg, 'stars--sm') + ' <b>' + rs.avg.toFixed(1) + '</b> <span class="muted small">(' + rs.n + ')</span></div>' : '') +
     '<div class="muted small">' + esc(c.address || '') + (d != null ? ' · ' + fmtKm(d) : '') + '</div>' +
     '<div class="badges">' + (c.surface ? '<span class="badge">' + esc(c.surface) + '</span>' : '') + (c.courtCount ? '<span class="badge">' + c.courtCount + ' courts</span>' : '') + courtStatusBadge(c) + '</div>' + (priceFromText(c) ? '<div class="sel__price">' + priceFromText(c) + '</div>' : '') + '</div></div>' +
     courtContactHTML(c) +
@@ -708,7 +719,7 @@ function matchedCard(r) {
 /* ---------------- court booking contact + coaches ---------------- */
 function contactButtons(k, courtName) {
   const me = S.me && S.me.uid;
-  const wa = waLink(k.phone, 'Hello ' + (k.name || '') + ', I found ' + (courtName || 'your court') + ' on RUBIX TENNIS and would like to book a court.');
+  const wa = waLink(k.phone, 'Hello ' + (k.name || '') + ', I found ' + (courtName || 'your court') + ' on ' + (typeof SPORTS !== 'undefined' && SPORTS[curSport()] ? SPORTS[curSport()].brand : 'RUBIX TENNIS') + ' and would like to book a court.');
   return '<div class="contact-btns">' +
     (k.uid && k.uid !== me ? '<button class="btn btn--dark btn--sm" data-act="message" data-id="' + esc(k.uid) + '">' + ico('chat') + ' Message</button>' : '') +
     (k.phone ? '<a class="btn btn--ghost btn--sm" href="tel:' + esc(String(k.phone).replace(/\s+/g, '')) + '">Call</a>' : '') +

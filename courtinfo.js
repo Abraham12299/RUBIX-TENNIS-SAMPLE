@@ -12,7 +12,7 @@ const WEEK_DAYS = [['mon', 'Monday'], ['tue', 'Tuesday'], ['wed', 'Wednesday'], 
 const DAY_SHORT = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' };
 const PRICE_UNITS = [['hour', 'per hour'], ['session', 'per session'], ['person', 'per person'], ['day', 'per day'], ['month', 'per month']];
 const PRICE_PRESETS = ['Court hire', 'Court hire (floodlit)', 'Private coaching', 'Group lesson', 'Kids class', 'Ball machine', 'Racket hire', 'Monthly membership'];
-const COURT_INFO_KEYS = ['week', 'hours', 'prices', 'priceNote', 'surface', 'courtCount', 'lights', 'notes', 'thumb', 'photoCount'];
+const COURT_INFO_KEYS = ['week', 'hours', 'prices', 'priceNote', 'surface', 'courtCount', 'lights', 'cover', 'notes', 'thumb', 'photoCount'];
 
 const pad2 = (n) => String(n).padStart(2, '0');
 function hm(t) { const p = String(t || '0:0').split(':').map(Number); return (p[0] || 0) * 60 + (p[1] || 0); }
@@ -155,9 +155,10 @@ function courtManagerHTML(c, admin) {
     (admin ? '<label class="label">Court name</label><input class="input" id="cm-name" value="' + esc(c.name || '') + '"' + (c.duke ? ' disabled' : '') + '>' +
       '<label class="label">Address / landmark</label><input class="input" id="cm-addr" value="' + esc(c.address || '') + '"' + (c.duke ? ' disabled' : '') + '>' +
       (c.duke ? '<p class="muted small mt-s">Name, address and map pin come from the DUKETENNIS app (Admin → Map).</p>' : '') : '') +
-    '<div class="form-row"><div><label class="label">Surface</label><select class="input" id="cm-surface">' + SURFACES.map(s => '<option' + (s === (c.surface || 'Hard') ? ' selected' : '') + '>' + s + '</option>').join('') + '</select></div>' +
+    '<div class="form-row"><div><label class="label">Surface</label><select class="input" id="cm-surface">' + (typeof sportSurfaces === 'function' ? sportSurfaces().concat(c.surface && !sportSurfaces().includes(c.surface) ? [c.surface] : []) : SURFACES).map(s => '<option' + (s === (c.surface || 'Hard') ? ' selected' : '') + '>' + s + '</option>').join('') + '</select></div>' +
     '<div><label class="label">Number of courts</label><input class="input" id="cm-count" type="number" min="1" max="40" value="' + (c.courtCount || '') + '" placeholder="e.g. 4"></div></div>' +
     '<label class="row-flex mt-s small cm-check"><input type="checkbox" id="cm-lights"' + (c.lights ? ' checked' : '') + '> Floodlights for night play</label>' +
+    '<label class="label">Cover</label><select class="input" id="cm-cover">' + ['Open air', 'Roofed', 'Indoor'].map(o => '<option' + (o === (c.cover || 'Open air') ? ' selected' : '') + '>' + o + '</option>').join('') + '</select>' +
     '<label class="label">Notes for players</label><textarea class="input" id="cm-notes" rows="3" maxlength="300" placeholder="Shoes, parking, changing rooms, ball machine…">' + esc(c.notes || '') + '</textarea></section>';
   const contactCard = admin && !c.duke ? '<section class="cm-card">' + courtContactFields(c) + '</section>' : '';
   return '<div class="cm-grid"><div class="cm-col">' + photosCard + hoursCard + pricesCard + '</div><div class="cm-col">' + specsCard + contactCard + '</div></div>';
@@ -232,7 +233,7 @@ function bindCourtManager(root, c, opts) {
     const data = {
       week, hours: hoursSummaryText(week), prices, priceNote: $('#cm-pnote', root).value.trim(),
       surface: $('#cm-surface', root).value, courtCount: parseInt($('#cm-count', root).value, 10) || null,
-      lights: $('#cm-lights', root).checked, notes: $('#cm-notes', root).value.trim(),
+      lights: $('#cm-lights', root).checked, cover: ($('#cm-cover', root) || {}).value || 'Open air', notes: $('#cm-notes', root).value.trim(),
       infoUpdatedBy: S.me.uid, infoUpdatedAt: FV.serverTimestamp(), updatedAt: FV.serverTimestamp()
     };
     const pics = photos ? photos.list() : null;

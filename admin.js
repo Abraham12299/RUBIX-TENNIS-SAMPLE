@@ -38,6 +38,7 @@ function admStart() {
   AD.live = true;
   const again = () => { if (AD.redraw) AD.redraw(); };
   AD.subs.push(col('reports').orderBy('createdAt', 'desc').limit(200).onSnapshot(s => { AD.reports = s.docs.map(d => ({ id: d.id, ...d.data() })); again(); }, e => console.warn('reports', e)));
+  AD.subs.push(col('court_claims').where('status', '==', 'pending').onSnapshot(s => { AD.claims = s.docs.map(d => ({ id: d.id, ...d.data() })); again(); }, e => console.warn('court claims', e)));
   AD.subs.push(col('adminlog').orderBy('createdAt', 'desc').limit(150).onSnapshot(s => { AD.log = s.docs.map(d => ({ id: d.id, ...d.data() })); again(); }, e => console.warn('admin log', e)));
   AD.subs.push(col('announcements').orderBy('createdAt', 'desc').limit(30).onSnapshot(s => { AD.ann = s.docs.map(d => ({ id: d.id, ...d.data() })); again(); }, e => console.warn('announcements', e)));
 }
@@ -195,13 +196,14 @@ ADM_VIEWS.overview = () => {
 /* ============================================================
    APPROVALS (courts · vendors · coaches · communities)
    ============================================================ */
-const KIND_TAG = { court: ['Court', 'peach'], vendor: ['Vendor', 'mint'], coach: ['Coach', 'lime'], community: ['Community', 'grey'], hitter: ['Hitter', 'lime'] };
+const KIND_TAG = { claim: ['Club claim', 'mint'], court: ['Court', 'peach'], vendor: ['Vendor', 'mint'], coach: ['Coach', 'lime'], community: ['Community', 'grey'], hitter: ['Hitter', 'lime'] };
 function approvalItems() {
   const out = [];
   S.courts.filter(c => c.status === 'pending').forEach(c => { const by = playerById(c.submittedBy) || {}; out.push({ key: 'ct-' + c.id, kind: 'court', id: c.id, title: c.name, sub: [by.name || '—', c.address].filter(Boolean).join(' · '), at: toMs(c.createdAt) }); });
   S.vendors.forEach(v => { if (v.status === 'pending') out.push({ key: 'vd-' + v.uid, kind: 'vendor', id: v.uid, title: v.businessName || 'Vendor', sub: [pname(v.uid), v.address].filter(Boolean).join(' · '), at: toMs(v.submittedAt) }); });
   S.coaches.forEach(c => { if (c.status === 'pending') out.push({ key: 'co-' + c.uid, kind: 'coach', id: c.uid, title: pname(c.uid) + (c.levels ? ' (' + c.levels + ')' : ''), sub: (c.courtIds || []).map(id => (courtById(id) || {}).name).filter(Boolean).join(', '), at: toMs(c.submittedAt) }); });
   S.communities.filter(c => c.status === 'pending').forEach(c => out.push({ key: 'cm-' + c.id, kind: 'community', id: c.id, title: c.name, sub: [pname(c.headId), c.city].filter(Boolean).join(' · '), at: toMs(c.createdAt) }));
+  (AD.claims || []).filter(c => S.sport === 'all' || (c.sport || 'tennis') === S.sport).forEach(c => out.push({ key: 'cl-' + c.id, kind: 'claim', id: c.id, title: (c.courtName || 'Court') + ' · ' + (c.role || 'Manager'), sub: pname(c.uid) + (c.contactPhone ? ' · ' + c.contactPhone : ''), at: toMs(c.createdAt) }));
   if (typeof hitterAdminQueue === 'function') hitterAdminQueue().forEach(h => out.push({ key: 'ht-' + h.id, kind: 'hitter', id: h.id, title: uname(playerById(h.uid)) + ' · ' + rateText(h), sub: ((courtById(h.courtId) || {}).name || h.courtName || '') + (h.coachStatus === 'approved' ? ' · coach approved' : ' · no coach at this court'), at: toMs(h.coachAt) || toMs(h.createdAt) }));
   return out.sort((a, b) => a.at - b.at);
 }
@@ -211,7 +213,7 @@ ADM_VIEWS.approvals = (id) => {
   const list = all.filter(x => AD.f.ap === 'all' || x.kind === AD.f.ap);
   let sel = list.find(x => x.key === id) || all.find(x => x.key === id);
   if (!sel && admWide()) sel = list[0];
-  const listHTML = chipsHTML('ap', [['all', 'All', all.length], ['court', 'Court', counts('court')], ['vendor', 'Vendor', counts('vendor')], ['coach', 'Coach', counts('coach')], ['community', 'Community', counts('community')], ['hitter', 'Hitter', counts('hitter')]], AD.f.ap) +
+  const listHTML = chipsHTML('ap', [['all', 'All', all.length], ['court', 'Court', counts('court')], ['vendor', 'Vendor', counts('vendor')], ['coach', 'Coach', counts('coach')], ['community', 'Community', counts('community')], ['hitter', 'Hitter', counts('hitter')], ['claim', 'Club claim', counts('claim')]], AD.f.ap) +
     (list.length ? list.map(x => itemCard({ to: '#/admin/approvals/' + x.key, sel: sel && sel.key === x.key, tag: atag(KIND_TAG[x.kind][0], KIND_TAG[x.kind][1]), ago: timeAgo(x.at), title: x.title, sub: x.sub })).join('') : admEmpty('check', 'Nothing waiting', 'New courts, vendors, coaches and communities appear here.'));
   let after = null;
   let detail = '';
@@ -238,6 +240,14 @@ ADM_VIEWS.approvals = (id) => {
         factGrid([['Rate', c.rate ? money(c.rate) + '/hr' : '—'], ['Levels', c.levels || '—'], ['Phone', c.phone || '—'], ['Courts', (c.courtIds || []).map(id => (courtById(id) || {}).name).filter(Boolean).join(', ') || '—']]) +
         (c.about ? '<div class="adm-note"><span>About their coaching</span>' + esc(c.about) + '</div>' : '') + actions;
     }
+    if (sel.kind === 'claim') {
+      const cl = (AD.claims || []).find(x => x.id === sel.id) || {}, ct = courtById(cl.courtId) || (S.raw.courts || []).find(x => x.id === cl.courtId) || {};
+      detail = head(cl.courtName || ct.name || 'Court') + personCard(cl.uid, 'Wants to manage this court') +
+        factGrid([['Court', ct.name || cl.courtName || '—'], ['Role', cl.role || '—'], ['Name players see', cl.contactName || '—'], ['Booking phone', cl.contactPhone || '—'], ['Sport', (SPORTS[cl.sport] || {}).name || 'Tennis'], ['Current manager', ct.managerId ? pname(ct.managerId) : 'None']]) +
+        (cl.note ? '<div class="adm-note"><span>How to check</span>' + esc(cl.note) + '</div>' : '') +
+        '<div class="adm-note adm-note--grey"><span>Before approving</span>Call the club line or visit to confirm this person really works there. Approving lets them change the court\'s hours, prices, photos and booking contact.</div>' +
+        '<button class="adm-mapcard" ' + nav('#/court/' + cl.courtId) + '>' + ico('pin') + '<span>' + esc(ct.address || 'Court page') + '</span><small>Open court page</small></button>' + actions;
+    }
     if (sel.kind === 'hitter') {
       const h = (S.hitters || []).find(x => x.id === sel.id) || {};
       const coach = h.coachBy ? playerById(h.coachBy) : null;
@@ -263,24 +273,26 @@ ADM_VIEWS.approvals = (id) => {
    ============================================================ */
 const REPORT_TYPE = { noshow: 'No-show', harass: 'Harassment', fake: 'Fake profile', spam: 'Spam', other: 'Other', review: 'Review' };
 function reportGroup(r) {
+  if (r.refKind === 'court' || r.type === 'court') return 'court';
   if (r.refKind === 'post' || /^Post:/.test(r.context || '')) return 'post';
   if (r.refKind === 'listing' || /^Listing:/.test(r.context || '')) return 'listing';
   if (r.type === 'noshow') return 'noshow';
   if (r.type === 'review') return 'review';
   return 'behaviour';
 }
-const GROUP_TAG = { noshow: ['No-show', 'peach'], behaviour: ['Behaviour', 'red'], review: ['Review', 'grey'], post: ['Post', 'grey'], listing: ['Listing', 'mint'] };
+const GROUP_TAG = { court: ['Court info', 'peach'], noshow: ['No-show', 'peach'], behaviour: ['Behaviour', 'red'], review: ['Review', 'grey'], post: ['Post', 'grey'], listing: ['Listing', 'mint'] };
 ADM_VIEWS.reports = (id) => {
   const open = AD.reports.filter(r => r.status === 'open'), done = AD.reports.filter(r => r.status !== 'open');
   const base = AD.f.rep === 'open' ? open : done;
-  const list = base.filter(r => AD.f.repType === 'all' || reportGroup(r) === AD.f.repType);
+  const list = base.filter(r => (AD.f.repType === 'all' || reportGroup(r) === AD.f.repType) && (S.sport === 'all' || !r.sport || r.sport === S.sport));
   let r = AD.reports.find(x => x.id === id);
   if (!r && admWide()) r = list[0];
-  const listHTML = chipsHTML('repType', [['all', 'All'], ['noshow', 'No-show'], ['behaviour', 'Behaviour'], ['review', 'Review'], ['post', 'Post'], ['listing', 'Listing']], AD.f.repType) +
-    (list.length ? list.map(x => { const g = GROUP_TAG[reportGroup(x)]; return itemCard({ to: '#/admin/reports/' + x.id, sel: r && r.id === x.id, tag: atag(g[0], g[1]), ago: timeAgo(x.createdAt), title: pname(x.targetId), sub: 'Reported by ' + pname(x.reporterId) + (x.context ? ' · ' + String(x.context).replace(/^(Post|Listing):\s*/, '').slice(0, 40) : '') }); }).join('')
+  const listHTML = chipsHTML('repType', [['all', 'All'], ['noshow', 'No-show'], ['behaviour', 'Behaviour'], ['review', 'Review'], ['post', 'Post'], ['listing', 'Listing'], ['court', 'Court info']], AD.f.repType) +
+    (list.length ? list.map(x => { const g = GROUP_TAG[reportGroup(x)]; return itemCard({ to: '#/admin/reports/' + x.id, sel: r && r.id === x.id, tag: atag(g[0], g[1]), ago: timeAgo(x.createdAt), title: reportGroup(x) === 'court' ? ((courtById(x.targetId) || {}).name || String(x.context || '').replace(/^Court:\s*/, '')) : pname(x.targetId), sub: 'Reported by ' + pname(x.reporterId) + (x.context ? ' · ' + String(x.context).replace(/^(Post|Listing):\s*/, '').slice(0, 40) : '') }); }).join('')
       : admEmpty('flag', AD.f.rep === 'open' ? 'No open reports' : 'No resolved reports', ''));
   let detail = '';
-  if (r) {
+  if (r && reportGroup(r) === 'court') detail = courtReportDetail(r);
+  else if (r) {
     const t = playerById(r.targetId) || { uid: r.targetId, name: 'Removed player' };
     const banned = banActive(t);
     const earlier = AD.reports.filter(x => x.targetId === r.targetId && x.id !== r.id);
@@ -728,8 +740,9 @@ ADM_VIEWS.log = () => {
 /* ============================================================
    ACTIONS
    ============================================================ */
-const ADM_REF = { court: (id) => col('courts').doc(id), vendor: (id) => col('vendors').doc(id), coach: (id) => col('coaches').doc(id), community: (id) => col('communities').doc(id) };
+const ADM_REF = { claim: (id) => col('court_claims').doc(id), court: (id) => col('courts').doc(id), vendor: (id) => col('vendors').doc(id), coach: (id) => col('coaches').doc(id), community: (id) => col('communities').doc(id) };
 function admLabel(kind, id) {
+  if (kind === 'claim') return ((AD.claims || []).find(c => c.id === id) || {}).courtName || 'court';
   if (kind === 'court') return (S.courts.find(c => c.id === id) || {}).name || 'court';
   if (kind === 'vendor') return (S.vendors.get(id) || {}).businessName || pname(id);
   if (kind === 'coach') return pname(id);
@@ -737,17 +750,20 @@ function admLabel(kind, id) {
   return '';
 }
 function admOwner(kind, id) {
+  if (kind === 'claim') return ((AD.claims || []).find(c => c.id === id) || {}).uid;
   if (kind === 'court') return (S.courts.find(c => c.id === id) || {}).submittedBy;
   if (kind === 'community') return (communityById(id) || {}).headId;
   return id;
 }
 const APPROVE_MSG = {
+  claim: (n) => '✅ You now manage "' + n + '" on RUBIX. Open the court page → Manage your court to set hours, prices, photos and booking.',
   court: (n) => '✅ Your court "' + n + '" is approved and now on the RUBIX map. Thank you!',
   vendor: () => '✅ Your RUBIX vendor application was approved. Open Me → Sell gear to list your first item.',
   coach: () => '✅ You\'re now a verified RUBIX coach. Players who select your courts can see you and message you to book. You can also set your courts\' hours, prices and photos from Me → My coaching profile.',
   community: (n) => '✅ ' + n + ' is approved! You\'re its Head. Open Me → Communities to invite members, pick up to 5 assistants and add sessions.'
 };
 const REJECT_MSG = {
+  claim: (n, r) => 'Your claim for "' + n + '" wasn\'t approved' + (r ? ': ' + r : '.') + ' You can send it again from the court page.',
   court: (n, r) => 'Your court "' + n + '" wasn\'t approved' + (r ? ': ' + r : '.') + ' You can add it again with the changes.',
   vendor: (n, r) => 'Your RUBIX vendor application needs changes' + (r ? ': ' + r : '.') + ' You can update it from Me → Sell gear.',
   coach: (n, r) => 'Your RUBIX coach application needs changes' + (r ? ': ' + r : '.') + ' Update it from Me → Become a coach.',
@@ -783,6 +799,8 @@ Object.assign(ACT, {
     const { kind, id } = el.dataset, name = admLabel(kind, id);
     await busy(el, async () => {
       try {
+        // v8.3: approving a club claim hands the court to the claimant and marks it verified
+        if (kind === 'claim') { const cl = (AD.claims || []).find(c => c.id === id); if (cl) await col('courts').doc(cl.courtId).update({ managerId: cl.uid, verified: true, contactName: cl.contactName || '', contactPhone: cl.contactPhone || '', contactRole: cl.role || 'Manager', updatedAt: FV.serverTimestamp() }); }
         await ADM_REF[kind](id).update({ status: 'approved', rejectReason: '', reviewedBy: S.me.uid, reviewedAt: FV.serverTimestamp(), ...(kind === 'court' ? { approvedBy: S.me.uid } : {}) });
         const owner = admOwner(kind, id); if (owner) admTell(owner, APPROVE_MSG[kind](name));
         logAdmin(kind + '-approve', kind, id, name);
@@ -1074,3 +1092,16 @@ ACT['adm-sport'] = () => { AD.sportChosen = false; renderRoute(); };
 window.addEventListener('hashchange', () => {
   if (!/^#\/admin/.test(location.hash) && S.sport === 'all') { let s = 'tennis'; try { s = localStorage.getItem('rubix-sport') || 'tennis'; } catch (e) {} setSport(s); AD.sportChosen = false; }
 });
+
+/* v8.3: a player says a court's info is wrong */
+function courtReportDetail(r) {
+  const c = courtById(r.targetId) || (S.raw.courts || []).find(x => x.id === r.targetId) || {};
+  return personCard(r.reporterId, 'Reported by') +
+    '<div class="adm-note adm-note--grey"><span>' + esc((r.issues || []).join(' · ') || 'Wrong info') + '</span>' + (r.text ? '“' + esc(r.text) + '”' : '<i>No details.</i>') + '</div>' +
+    factGrid([['Court', c.name || String(r.context || '').replace(/^Court:\s*/, '') || '—'], ['Address', c.address || '—'], ['Sport', (SPORTS[r.sport] || {}).name || 'Tennis'], ['Manager', c.managerId ? pname(c.managerId) : 'None']]) +
+    (r.status === 'open'
+      ? '<div class="adm-dactions adm-dactions--wrap"><button class="abtn abtn--outline" ' + nav('#/court/' + r.targetId + '/manage') + '>' + ico('edit') + ' Edit court</button>' +
+        '<button class="abtn abtn--lime" data-act="ax-rep" data-a="fixed" data-id="' + r.id + '">' + ico('check') + ' Mark fixed</button>' +
+        '<button class="abtn abtn--outline" data-act="ax-rep" data-a="dismissed" data-id="' + r.id + '">Dismiss</button></div>'
+      : '<div class="adm-resolved">' + ico('check') + '<span>Resolved: <b>' + esc(r.action || 'resolved') + '</b>' + (r.resolvedBy ? ' by ' + esc(pname(r.resolvedBy)) : '') + '</span></div>');
+}

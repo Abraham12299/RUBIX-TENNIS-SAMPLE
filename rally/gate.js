@@ -8,7 +8,10 @@
     apiKey: 'AIzaSyAbWWK4e0TGCFoBQIgofxwUlgdHh1ty70o', authDomain: 'duketennis-gh.firebaseapp.com', projectId: 'duketennis-gh',
     storageBucket: 'duketennis-gh.firebasestorage.app', messagingSenderId: '1060208106177', appId: '1:1060208106177:web:cb703ca666a492688b5240'
   };
-  const G = { admin: false, openUntil: 0, user: null, ready: false, closed: null };
+  const G = { admin: false, end: 0, user: null, ready: false, closed: null, skew: 0 };
+  // phones' clocks can be minutes off: use the web server's time so the countdown matches every phone
+  (function sync() { const t0 = Date.now(); fetch('index.html?t=' + t0, { method: 'HEAD', cache: 'no-store' }).then(r => { const d = Date.parse(r.headers.get('date') || ''); if (d) G.skew = d + 500 - (t0 + Date.now()) / 2; }).catch(() => {}); })();
+  const now = () => Date.now() + G.skew;
   const css = '#rgate{position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;padding:24px;background:radial-gradient(120% 80% at 50% 0%,#15563F,#0B3D2E 60%,#06251B);color:#fff;font:600 16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;text-align:center}' +
     '#rgate .b{max-width:360px}#rgate h1{font-size:26px;margin:12px 0 6px}#rgate p{opacity:.85;font-weight:500;margin:0 0 18px}#rgate a{display:inline-block;background:#C7F464;color:#0B3D2E;text-decoration:none;font-weight:800;padding:13px 22px;border-radius:999px}' +
     '#rgate .s{width:34px;height:34px;border-radius:50%;border:4px solid rgba(255,255,255,.25);border-top-color:#C7F464;animation:rg 1s linear infinite;margin:0 auto}@keyframes rg{to{transform:rotate(360deg)}}' +
@@ -32,10 +35,10 @@
   if (hp.get('name')) { if (isPad) useName(hp.get('name')); else window.addEventListener('load', () => useName(hp.get('name'))); }
 
   const playing = () => { try { return !isPad && ((typeof M !== 'undefined' && M) || (typeof PARTY !== 'undefined' && PARTY.playing)); } catch (e) { return false; } };
-  const left = () => { const s = Math.max(0, Math.round((G.openUntil - Date.now()) / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+  const left = () => { const s = Math.max(0, Math.ceil((G.end - now()) / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
   function check() {
     if (!G.ready) return;
-    const open = G.openUntil > Date.now();
+    const open = G.end > now();
     let t = document.getElementById('rtime');
     if (!G.admin && open) { if (!t) { t = document.createElement('div'); t.id = 'rtime'; document.body.appendChild(t); } t.textContent = 'RUBIX RALLY open for everyone · ' + left(); }
     else if (t) t.remove();
@@ -59,7 +62,8 @@
       if (!hp.get('name') && me) { const n = me.handle || String(me.name || '').split(' ')[0]; if (document.readyState === 'complete') useName(n); else window.addEventListener('load', () => useName(n)); }
       db.collection('rubix_settings').doc('features').onSnapshot(s => {
         const d = s.exists ? s.data() : {};
-        G.openUntil = (d.rally && Number(d.rally.openUntil)) || 0;
+        const r = d.rally || {}, ms = (v) => v && v.toMillis ? v.toMillis() : Number(v) || 0;
+        G.end = ms(r.openedAt) && r.minutes ? ms(r.openedAt) + r.minutes * 60000 : ms(r.openUntil);
         G.ready = true; check();
       }, () => { G.ready = true; check(); });
     });

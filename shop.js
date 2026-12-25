@@ -336,6 +336,9 @@ function mountSell(el) {
     const mine = S.listings.filter(l => l.sellerId === S.me.uid);
     const count = (st) => mine.filter(l => l.status === st).length;
     el.innerHTML = '<div class="page">' + pageHead('My shop', { back: true, right: '<button class="btn btn--primary btn--sm" data-act="nav" data-to="#/sell/new">' + ico('plus') + ' New listing</button>' }) +
+      (typeof bulkLoad === 'function' && bulkLoad() && (bulkLoad().drafts || []).length
+        ? '<button class="bulk-resume" data-act="nav" data-to="#/sell/bulk">' + ico('edit') + '<span class="grow"><b>Finish your ' + bulkLoad().drafts.length + ' draft item' + (bulkLoad().drafts.length === 1 ? '' : 's') + '</b><small>Saved on this phone</small></span>' + ico('chev', 'muted') + '</button>'
+        : '<button class="bulk-resume" data-act="nav" data-to="#/sell/bulk">' + ico('camera') + '<span class="grow"><b>Add many items at once</b><small>Pick up to 30 photos, then fill in each item</small></span>' + ico('chev', 'muted') + '</button>') +
       '<div class="vendor-hero"><div class="sq sq--lg sq--shop">' + ico('store') + '</div><div class="grow"><div class="h2">' + esc(v.businessName) + '</div>' +
         '<div class="badges"><span class="badge badge--green">' + ico('check', 'ico--xs') + ' Verified vendor</span><span class="badge">' + esc(v.kind) + '</span>' + (v.lat != null ? '<span class="badge">On the map</span>' : '') + '</div></div></div>' +
       '<div class="stats stats--3"><div class="stat stat--hl"><b>' + count('active') + '</b><span>For sale</span></div><div class="stat"><b>' + count('reserved') + '</b><span>Reserved</span></div><div class="stat"><b>' + count('sold') + '</b><span>Sold</span></div></div>' +
@@ -416,6 +419,7 @@ function mountListingEditor(el, params) {
       (st.photos.length < 4 ? '<button type="button" class="ph ph--add" id="le-add">' + ico('camera') + '<span>Add photo</span></button>' : '');
   };
   el.innerHTML = '<div class="page page--narrow">' + pageHead(editing ? 'Edit listing' : 'New listing', { back: true }) +
+    (editing ? '' : '<button class="bulk-tip" data-act="nav" data-to="#/sell/bulk">' + ico('camera', 'ico--xs') + ' Selling several items? <b>Add many at once</b></button>') +
     '<label class="label">Photos (up to 4 — the first is the cover)</label><div class="photos" id="le-photos"></div>' +
     '<label class="label">Title</label><input class="input" id="le-title" maxlength="70" placeholder="e.g. Wilson Pro Staff 97 v14" value="' + esc(e0.title || '') + '">' +
     '<label class="label">Which sports is it for?</label><div class="chips-wrap" data-g="sports">' + SHOP_SPORTS.map(([k, n, s]) => '<button type="button" class="fchip ' + (st.sports.includes(k) ? 'is-on' : '') + '" data-v="' + k + '"><span class="spm spm--' + k + '">' + s + '</span> ' + n + '</button>').join('') + '</div>' +
@@ -445,8 +449,8 @@ function mountListingEditor(el, params) {
     }
     const x = e.target.closest('.ph__x'); if (x) { st.photos.splice(Number(x.dataset.i), 1); paintPhotos(); return; }
     if (e.target.closest('#le-add')) {
-      const f = await pickImage(); if (!f) return;
-      try { st.photos.push(await compressImage(f, 1000, 0.75)); paintPhotos(); } catch (err) { toast(err.message, 'error'); }
+      const files = typeof pickImages === 'function' ? (await pickImages()).slice(0, 4 - st.photos.length) : [await pickImage()].filter(Boolean);
+      for (const f of files) { try { st.photos.push(await compressImage(f, 1000, 0.75)); paintPhotos(); } catch (err) { toast(err.message, 'error'); } }
       return;
     }
     if (e.target.closest('#le-save')) {
