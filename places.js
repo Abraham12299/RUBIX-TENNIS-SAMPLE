@@ -75,7 +75,7 @@ function openPlaceSearch() {
     '<p class="sheet-sub">Type an area or town. You\'ll see the ' + esc(SPORTS[curSport()] ? SPORTS[curSport()].name.toLowerCase() : '') + ' courts around it.</p>' +
     '<form class="pl-search" id="pl-form"><span>' + ico('search') + '</span><input id="pl-q" class="input" type="search" placeholder="e.g. Legon, Tema, Madina" autocomplete="off" enterkeyhint="search"><button class="btn btn--dark btn--sm" type="submit">Search</button></form>' +
     '<div class="pl-saved">' + SAVED_SLOTS.map(([k, label, ic]) => saved[k]
-      ? '<button type="button" class="pl-chip" data-saved="' + k + '">' + ico(ic, 'ico--xs') + ' ' + label + '<small>' + esc(saved[k].name) + '</small></button>'
+      ? '<span class="pl-chip pl-chip--set"><button type="button" class="pl-chip__go" data-saved="' + k + '">' + ico(ic, 'ico--xs') + ' ' + label + '<small>' + esc(saved[k].name) + '</small></button><button type="button" class="pl-chip__x" data-unsave="' + k + '" aria-label="Remove ' + label + '">' + ico('close', 'ico--xs') + '</button></span>'
       : '<button type="button" class="pl-chip pl-chip--add" data-saveslot="' + k + '">' + ico('plus', 'ico--xs') + ' ' + label + '</button>').join('') + '</div>' +
     '<div id="pl-res"></div>');
   const q = $('#pl-q', m.el), res = $('#pl-res', m.el);
@@ -110,16 +110,17 @@ function openPlaceSearch() {
     if (r) { m.close(); goToPlace(JSON.parse(r.dataset.pl)); return; }
     const c = e.target.closest('[data-court]');
     if (c) { const ct = courtById(c.dataset.court); m.close(); if (ct) { goToPlace({ name: ct.name, lat: ct.lat, lng: ct.lng }); DISC.selected = { type: 'court', id: ct.id }; refreshMarkers(); renderPanel(); } return; }
+    const un = e.target.closest('[data-unsave]');
+    if (un) {
+      const sv = placeSaved(), k = un.dataset.unsave, label = SAVED_SLOTS.find(x => x[0] === k)[1];
+      delete sv[k]; lsSet(PLACES.savedKey, sv);
+      toast(label + ' removed. Tap + ' + label + ' to set it again.', 'ok');
+      m.close(); openPlaceSearch(); return;
+    }
     const s = e.target.closest('[data-saved]');
     if (s) { m.close(); goToPlace(placeSaved()[s.dataset.saved]); return; }
     const add = e.target.closest('[data-saveslot]');
-    if (add) {
-      const here = DISC.place || (S.myLoc ? { name: 'My spot', lat: S.myLoc.lat, lng: S.myLoc.lng } : null);
-      if (!here) return toast('Search a place first, then save it.', 'error');
-      const sv = placeSaved(); sv[add.dataset.saveslot] = here; lsSet(PLACES.savedKey, sv);
-      toast('Saved ' + here.name + ' as ' + SAVED_SLOTS.find(x => x[0] === add.dataset.saveslot)[1], 'ok');
-      m.close(); openPlaceSearch();
-    }
+    if (add) { m.close(); openSaveSlot(add.dataset.saveslot); }
   });
 }
 /* OpenStreetMap place search, Ghana only, on Search (not while typing, as its rules ask). Results are kept 30 days. */
@@ -253,4 +254,51 @@ async function paintPlaceArea(fit) {
   goToPlace = function (pl) { AREA.fitNext = true; _go(pl); AREA.fitNext = false; };
   const _clr = clearPlace;
   clearPlace = function () { AREA.seq++; clearPlaceArea(); _clr(); };
+}
+
+/* ---------- v8.4: choose how to set Home / Work / Campus ----------
+   The searched place, where you are now, or drop a pin anywhere on the map. */
+function saveSlotAs(k, pl) {
+  const label = SAVED_SLOTS.find(x => x[0] === k)[1];
+  const sv = placeSaved(); sv[k] = { name: String(pl.name).slice(0, 40), lat: +pl.lat, lng: +pl.lng }; lsSet(PLACES.savedKey, sv);
+  toast('Saved ' + sv[k].name + ' as ' + label, 'ok');
+}
+function nearestAreaName(lat, lng) {
+  let best = null, bd = 1e9;
+  GH_PLACES.forEach(p => { const d = distKm(lat, lng, p.lat, p.lng); if (d < bd) { bd = d; best = p; } });
+  return best && bd < 8 ? 'Near ' + best.name : 'Pinned spot';
+}
+function openSaveSlot(k) {
+  const label = SAVED_SLOTS.find(x => x[0] === k)[1];
+  const opt = (act, icon, t, sub) => '<button type="button" class="pl-row" data-slotact="' + act + '"><span class="pl-row__i">' + ico(icon) + '</span><span class="grow"><b>' + esc(t) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</span>' + ico('chev', 'muted') + '</button>';
+  const m = openSheet('<h3 class="sheet-title">Set your ' + esc(label) + '</h3><p class="sheet-sub">Choose where your ' + esc(label.toLowerCase()) + ' is. You can change it later with the ✕.</p>' +
+    opt('pin', 'pin', 'Drop a pin on the map', 'Move the map to put the pin exactly on your ' + label.toLowerCase()) +
+    (S.myLoc ? opt('here', 'locate', 'Where I am now', 'Use your current location') : '') +
+    (DISC.place ? opt('place', 'search', DISC.place.name, 'The place you searched') : ''));
+  m.el.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-slotact]'); if (!b) return;
+    const a = b.dataset.slotact; m.close();
+    if (a === 'here') saveSlotAs(k, { name: nearestAreaName(S.myLoc.lat, S.myLoc.lng), lat: S.myLoc.lat, lng: S.myLoc.lng });
+    else if (a === 'place') saveSlotAs(k, DISC.place);
+    else startPinPick(k);
+  });
+}
+function startPinPick(k) {
+  if (!DISC.map) return toast('Open the map first.', 'error');
+  const label = SAVED_SLOTS.find(x => x[0] === k)[1];
+  if (typeof setSheet === 'function') setSheet('peek');
+  const box = DISC.map.getContainer().parentElement || document.body;
+  const ov = document.createElement('div'); ov.className = 'pin-pick';
+  ov.innerHTML = '<div class="pin-pick__pin">' + ico('pin') + '</div>' +
+    '<div class="pin-pick__bar"><div class="pin-pick__t"><b>Move the map to your ' + esc(label.toLowerCase()) + '</b><small id="pp-near"></small></div>' +
+    '<div class="pin-pick__btns"><button type="button" class="btn btn--ghost" data-pp="cancel">Cancel</button><button type="button" class="btn btn--dark" data-pp="save">Save as ' + esc(label) + '</button></div></div>';
+  box.appendChild(ov);
+  const upd = () => { const c = DISC.map.getCenter(); const n = $('#pp-near'); if (n) n.textContent = nearestAreaName(c.lat, c.lng); };
+  DISC.map.on('move', upd); upd();
+  const done = () => { DISC.map.off('move', upd); ov.remove(); };
+  ov.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-pp]'); if (!b) return;
+    if (b.dataset.pp === 'save') { const c = DISC.map.getCenter(); saveSlotAs(k, { name: nearestAreaName(c.lat, c.lng), lat: c.lat, lng: c.lng }); }
+    done();
+  });
 }
