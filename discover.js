@@ -606,7 +606,7 @@ function courtRow(c, d) {
   const near = Array.from(S.presence.entries()).filter(([uid, p]) => uid !== S.me.uid && presenceFresh(p) && haversineKm(p, c) != null && haversineKm(p, c) < 3).length;
   return '<div class="row" data-act="disc-select" data-type="court" data-id="' + c.id + '">' +
     '<div class="sq">' + ico('ball') + '</div>' +
-    '<div class="row__main"><div class="row__t">' + esc(c.name) + (c.status === 'pending' ? '<span class="badge badge--amber">Pending</span>' : '') + (c.duke ? '<span class="badge">DUKETENNIS</span>' : '') + (c.verified ? '<span class="badge badge--green">' + ico('check', 'ico--xs') + ' Verified club</span>' : '') + (c.osm ? '<span class="badge badge--soft">Unverified</span>' : '') + '</div>' +
+    '<div class="row__main"><div class="row__t">' + esc(c.name) + (c.status === 'pending' ? '<span class="badge badge--amber">Pending</span>' : '') + (c.duke ? '<span class="badge">DUKETENNIS</span>' : '') + (c.verified ? '<span class="badge badge--green">' + ico('check', 'ico--xs') + ' Verified club</span>' : '') + (c.osm || isUnverifiedCourt(c) ? '<span class="badge badge--amber">Unverified</span>' : '') + '</div>' +
     '<div class="row__s">' + (typeof courtStarsInline === 'function' ? courtStarsInline(c) : '') + esc(c.surface || 'Court') + (c.cover && c.cover !== 'Open air' ? ' · ' + esc(c.cover) : '') + (d != null ? ' · ' + fmtKm(d) + (typeof placeSuffix === 'function' ? placeSuffix() : '') : '') + (near ? ' · <span class="dot dot--on"></span>' + near + ' nearby' : '') + '</div></div>' +
     ico('chev', 'muted') + '</div>';
 }

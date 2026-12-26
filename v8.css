@@ -664,3 +664,9 @@ body.route-sports #view { padding: 0 !important; }
 .pl-chip, .cf-chip, .pl-row, .court-claim, .bulk-card, .pin-pick__bar, .fmap-move, .map-search { color: var(--ink); }
 .club-import { display: flex; align-items: center; gap: 12px; padding: 14px; margin: 0 0 12px; border-radius: 18px; background: var(--card); border: 1px dashed var(--muted); color: var(--ink); }
 .club-import b { display: block; } .club-import small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+.court-unv { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; margin: 12px 0; border-radius: 16px; background: var(--amber-bg, #FFF4DC); color: var(--ink); border: 1px solid rgba(200, 140, 20, .35); }
+.court-unv b { display: block; } .court-unv small { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+[data-theme="dark"] .court-unv { background: rgba(255, 190, 60, .12); }
+.court-unv { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; margin: 12px 0; border-radius: 16px; background: #FFF4DC; color: var(--ink); border: 1px solid rgba(200, 140, 20, .35); }
+.court-unv b { display: block; } .court-unv small { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+[data-theme="dark"] .court-unv { background: rgba(255, 190, 60, .12); }

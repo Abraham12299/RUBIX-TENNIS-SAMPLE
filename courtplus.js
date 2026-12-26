@@ -159,6 +159,7 @@ function clubsMissing() {
   return ACCRA_CLUBS.filter(c => !names.has(c.name.toLowerCase()) && !(S.raw && S.raw.courts || S.courts).some(x => x.importKey === c.key));
 }
 function clubImportHTML() {
+  return ''; // v8.5.3: the clubs now show on the map by themselves (marked Unverified)
   if (!S.isAdmin) return '';
   const miss = clubsMissing(); if (!miss.length) return '';
   const pad = miss.filter(c => c.sports.includes('padel')).length, pk = miss.filter(c => c.sports.includes('pickle')).length;
@@ -173,11 +174,59 @@ ACT['club-import'] = async (el) => {
   for (const c of miss) {
     try {
       await col('courts').add({ sports: c.sports, name: c.name, address: c.address, lat: c.lat, lng: c.lng, surface: c.surface, cover: c.cover,
-        courtCount: c.courtCount, hours: '', lights: false, notes: c.notes, thumb: '', photoCount: 0, status: 'approved', importKey: c.key,
+        courtCount: c.courtCount, hours: '', lights: false, notes: c.notes, thumb: '', photoCount: 0, status: 'approved', importKey: c.key, unverified: true,
         contactName: '', contactPhone: c.contactPhone || '', managerId: null, submittedBy: S.me.uid, createdAt: FV.serverTimestamp() });
       ok++;
     } catch (e) { console.warn('club import', c.name, e); }
   }
   toast(ok + ' club' + (ok === 1 ? '' : 's') + ' added to the map' + (ok < miss.length ? ' · ' + (miss.length - ok) + ' failed' : ''), ok ? 'ok' : 'error');
   if (typeof renderRoute === 'function') renderRoute();
+};
+
+/* ---------- v8.5.3: the known clubs show on the map for everyone, marked "Unverified" ----------
+   They come with the app, so no tap is needed. When an admin taps "Verify this court",
+   the court is saved to the database as verified and the label goes away. */
+function isUnverifiedCourt(c) { return !!c && !c.verified && (c.seed || c.unverified || !!c.importKey); }
+function seedCourts() {
+  return ACCRA_CLUBS.map(k => ({ id: 'seed_' + k.key, seed: true, unverified: true, importKey: k.key, status: 'approved',
+    sports: k.sports, name: k.name, address: k.address, lat: k.lat, lng: k.lng, surface: k.surface, cover: k.cover, courtCount: k.courtCount,
+    contactPhone: k.contactPhone || '', notes: k.notes, thumb: '', photoCount: 0, hours: '', lights: false }));
+}
+function withSeedCourts(list) {
+  list = Array.isArray(list) ? list : [];
+  const have = new Set(), names = new Set();
+  list.forEach(c => { if (c.seed) return; if (c.importKey) have.add(c.importKey); if (c.id && String(c.id).startsWith('seed_')) have.add(String(c.id).slice(5)); names.add(String(c.name || '').toLowerCase()); });
+  const extra = seedCourts().filter(c => !have.has(c.importKey) && !names.has(c.name.toLowerCase()));
+  return list.filter(c => !c.seed).concat(extra);
+}
+if (typeof scopeData === 'function') {
+  const _sd = scopeData;
+  scopeData = function (kinds) {
+    if (!kinds || kinds.includes('courts')) S.raw.courts = withSeedCourts(S.raw.courts);
+    return _sd.apply(this, arguments);
+  };
+}
+const _ccr = courtClaimReportHTML;
+courtClaimReportHTML = function (c) {
+  if (!c || !isUnverifiedCourt(c)) return _ccr(c);
+  const note = '<div class="court-unv">' + ico('info') + '<span class="grow"><b>Unverified</b><small>These details come from the club\'s public pages and haven\'t been checked yet. The pin is near the area, not the exact spot.</small></span></div>';
+  if (S.isAdmin) return note + '<div class="court-foot"><button class="btn btn--primary btn--block" data-act="court-verify" data-id="' + esc(c.id) + '">' + ico('check') + ' Verify this court</button>' +
+    '<p class="muted small center mt-s">After verifying, you can edit the details and move the pin with Edit court.</p></div>';
+  return note + (c.seed ? '' : _ccr(c));
+};
+ACT['court-verify'] = async (el) => {
+  if (!S.isAdmin) return;
+  const c = courtById(el.dataset.id); if (!c) return;
+  if (!(await confirmSheet('Verify ' + c.name + '?', 'Only verify once you have checked the details and the pin with the club or in person.', 'Verify'))) return;
+  await busy(el, async () => {
+    try {
+      if (c.seed) {
+        await col('courts').doc(c.id).set({ sports: c.sports, name: c.name, address: c.address, lat: c.lat, lng: c.lng, surface: c.surface, cover: c.cover, courtCount: c.courtCount,
+          contactName: '', contactPhone: c.contactPhone || '', notes: String(c.notes || '').replace(' Pin is near the area: drag it to the exact spot.', ''), thumb: '', photoCount: 0, hours: '', lights: false,
+          status: 'approved', importKey: c.importKey, verified: true, unverified: false, managerId: null, submittedBy: S.me.uid, createdAt: FV.serverTimestamp() });
+      } else await col('courts').doc(c.id).update({ verified: true, unverified: false });
+      if (typeof logAdmin === 'function') logAdmin('court-edit', 'court', c.id, c.name + ' verified');
+      toast(c.name + ' is verified', 'ok');
+    } catch (e) { toast(typeof friendlyErr === 'function' ? friendlyErr(e) : 'Could not verify', 'error'); }
+  });
 };

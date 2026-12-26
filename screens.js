@@ -776,7 +776,7 @@ function mountCourts(el) {
       (cs.length ? '<div class="grid-cards">' + cs.map(({ c, d }) => '<div class="court-card" data-act="nav" data-to="#/court/' + c.id + '" data-id="' + c.id + '">' +
         '<div class="court-card__img" style="--h:' + hashHue(c.id) + '">' + (c.thumb ? '<img src="' + esc(c.thumb) + '" alt="" loading="lazy">' : ico('ball')) + (c.status === 'pending' ? '<span class="badge badge--amber">Pending</span>' : '') + '</div>' +
         '<div class="court-card__body"><b>' + esc(c.name) + '</b><div class="muted small">' + esc(c.address || '') + '</div>' +
-        '<div class="badges">' + (c.surface ? '<span class="badge">' + esc(c.surface) + '</span>' : '') + (c.courtCount ? '<span class="badge">' + c.courtCount + ' courts</span>' : '') + (d != null ? '<span class="badge">' + fmtKm(d) + '</span>' : '') + (c.duke ? '<span class="badge badge--dark">DUKETENNIS</span>' : '') + courtStatusBadge(c) + '</div>' + (priceFromText(c) ? '<div class="court-card__price">' + priceFromText(c) + '</div>' : '') + '</div></div>').join('') + '</div>'
+        '<div class="badges">' + (c.surface ? '<span class="badge">' + esc(c.surface) + '</span>' : '') + (c.courtCount ? '<span class="badge">' + c.courtCount + ' courts</span>' : '') + (d != null ? '<span class="badge">' + fmtKm(d) + '</span>' : '') + (typeof isUnverifiedCourt === 'function' && isUnverifiedCourt(c) ? '<span class="badge badge--amber">Unverified</span>' : '') + (c.duke ? '<span class="badge badge--dark">DUKETENNIS</span>' : '') + courtStatusBadge(c) + '</div>' + (priceFromText(c) ? '<div class="court-card__price">' + priceFromText(c) + '</div>' : '') + '</div></div>').join('') + '</div>'
         : emptyCard('ball', 'No courts yet', 'Add the courts you play at so others can find games there.', '<button class="btn btn--dark btn--sm" data-act="court-submit">Add a court</button>')) +
     '</div>';
   };
@@ -799,7 +799,7 @@ function mountCourt(el, params) {
       courtGalleryHTML(c, courtPhotos) +
       '<div class="court-map" id="courtMap"></div>' +
       '<div class="card card--pad"><div class="muted">' + ico('pin', 'ico--xs') + ' ' + esc(c.address || '') + (haversineKm(S.myLoc, c) != null ? ' · ' + fmtKm(haversineKm(S.myLoc, c)) : '') + '</div>' +
-        '<div class="badges">' + (c.surface ? '<span class="badge">' + esc(c.surface) + '</span>' : '') + (c.courtCount ? '<span class="badge">' + c.courtCount + ' courts</span>' : '') + courtStatusBadge(c) + (c.lights ? '<span class="badge">Floodlights</span>' : '') + (c.duke ? '<span class="badge badge--dark">DUKETENNIS</span>' : '') + '</div>' +
+        '<div class="badges">' + (c.surface ? '<span class="badge">' + esc(c.surface) + '</span>' : '') + (c.courtCount ? '<span class="badge">' + c.courtCount + ' courts</span>' : '') + courtStatusBadge(c) + (c.lights ? '<span class="badge">Floodlights</span>' : '') + (typeof isUnverifiedCourt === 'function' && isUnverifiedCourt(c) ? '<span class="badge badge--amber">Unverified</span>' : '') + (c.duke ? '<span class="badge badge--dark">DUKETENNIS</span>' : '') + '</div>' +
         (c.notes ? '<p class="bio">' + esc(c.notes) + '</p>' : '') + '</div>' +
       courtHoursPricesHTML(c) + (typeof courtHittersHTML === 'function' ? courtHittersHTML(c) : '') +
       courtContactHTML(c) + courtCoachesHTML(c) +
