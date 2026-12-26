@@ -318,7 +318,8 @@ const S = {
 };
 const listeners = new Set();
 function onData(fn) { listeners.add(fn); return () => listeners.delete(fn); }
-function emit(kind) { listeners.forEach(fn => { try { fn(kind); } catch (e) { console.error(e); } }); }
+// a screen that redraws itself while an update is being sent out must not be sent the same update again (that froze the page)
+function emit(kind) { Array.from(listeners).forEach(fn => { if (!listeners.has(fn)) return; try { fn(kind); } catch (e) { console.error(e); } }); }
 
 function playerById(uid) {
   if (!uid) return null;

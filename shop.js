@@ -278,6 +278,7 @@ function bindVendorForm(root, v) {
     map = L.map($('#vfMap', root), { attributionControl: false }).setView([c.lat, c.lng], st.lat != null || S.myLoc ? 16 : 12);
     addBaseTiles(map);
     map.on('click', e => pin(e.latlng.lat, e.latlng.lng));
+    if (typeof lockFormMap === 'function') lockFormMap(map);
     if (st.lat != null) pin(st.lat, st.lng);
     setTimeout(() => { if (!dead && map) map.invalidateSize(); }, 250);
   }

@@ -679,3 +679,11 @@ if (typeof mountChats === 'function') {
     return _mountChats(el, params);
   };
 }
+
+/* v8.4.1: an open chat belongs to one sport. Switching sport while it is open goes back to that sport's chat list. */
+onData(k => {
+  if (k !== 'sport' || S.sport === 'all') return;
+  const m = /^#\/chat\/([\w-]+)$/.exec(location.hash); if (!m) return;
+  const c = (S.raw.chats || []).find(x => x.id === m[1]);
+  if (c && chatSport(c) !== S.sport) setTimeout(() => navigate('#/chats'), 0);
+});

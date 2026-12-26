@@ -433,12 +433,12 @@ function mountFeed(el) {
     '<div class="composer-bar" data-act="compose">' + avatarHTML(S.me, 'sm') + '<span>Share a win, a court tip, or find players…</span><b class="btn btn--primary btn--sm">Post</b></div>' +
     '<div id="feedList"><div class="loading"><span class="spin"></span></div></div></div>';
   const unsub = col('posts').orderBy('createdAt', 'desc').limit(60).onSnapshot(snap => {
-    const posts = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(p => !isBlocked(p.authorId) && isFresh(p.createdAt));
+    const posts = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(p => !isBlocked(p.authorId) && isFresh(p.createdAt) && (typeof inSport !== 'function' || inSport(p)));
     posts.forEach(p => POSTS.set(p.id, p));
     const box = $('#feedList'); if (!box) return;
     box.innerHTML = '<p class="muted small" style="margin:0 0 10px">Posts, comments and chats disappear after ' + RETAIN_DAYS + ' days.</p>' + (posts.length ? posts.map(p => postCardHTML(p)).join('') : emptyCard('feed', 'No posts yet', 'Be the first to share something with the RUBIX community.'));
   }, err => { const box = $('#feedList'); if (box) box.innerHTML = '<div class="empty">' + esc(friendlyError(err)) + '</div>'; });
-  const off = onData(k => { if (k === 'players') { const box = $('#feedList'); if (box && POSTS.size) {} } });
+  const off = onData(k => { if (k === 'sport') renderRoute(); });
   return () => { unsub(); off(); };
 }
 function mountPost(el, params) {
@@ -494,7 +494,7 @@ function openComposer(post) {
     if (!text && !st.image) return toast('Add some text or a photo.', 'error');
     try {
       if (post) await col('posts').doc(post.id).update({ text, image: st.image || null, editedAt: FV.serverTimestamp() });
-      else await col('posts').add({ authorId: S.me.uid, text, image: st.image || null, likes: [], commentCount: 0, createdAt: FV.serverTimestamp(), expireAt: expireAt() });
+      else await col('posts').add({ sport: typeof curSport === 'function' ? curSport() : 'tennis', authorId: S.me.uid, text, image: st.image || null, likes: [], commentCount: 0, createdAt: FV.serverTimestamp(), expireAt: expireAt() });
       m.close(); toast(post ? 'Post updated' : 'Posted', 'ok');
       if (!post && location.hash !== '#/feed') navigate('#/feed');
     } catch (err) { toast(friendlyError(err), 'error'); }
@@ -588,7 +588,7 @@ function mountProfile(el, params) {
   };
   draw();
   const unsub = col('posts').where('authorId', '==', uid).limit(30).onSnapshot(snap => {
-    posts = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(p => isFresh(p.createdAt)).sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt));
+    posts = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(p => isFresh(p.createdAt) && (typeof inSport !== 'function' || inSport(p))).sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt));
     posts.forEach(p => POSTS.set(p.id, p)); draw();
   }, () => {});
   const unsubR = col('reviews').where('targetId', '==', uid).limit(300).onSnapshot(snap => { reviews = snap.docs.map(d => d.data()); draw(); }, () => {});
@@ -853,6 +853,7 @@ function openCourtSubmit(pre) {
     map = L.map($('#csMap', m.el), { zoomControl: true, attributionControl: false }).setView([c.lat, c.lng], S.myLoc ? 16 : 12);
     addBaseTiles(map);
     map.on('click', e => setPin(e.latlng.lat, e.latlng.lng));
+    if (typeof lockFormMap === 'function') lockFormMap(map);
     if (pre.lat != null) { map.setView([pre.lat, pre.lng], 17); setPin(pre.lat, pre.lng); }
     setTimeout(() => map.invalidateSize(), 250);
   }

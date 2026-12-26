@@ -302,3 +302,19 @@ function startPinPick(k) {
     done();
   });
 }
+
+/* ---------- v8.4.1: small maps inside forms don't trap the finger ----------
+   On phones, a swipe on the map now scrolls the form. Tap the map to drop the pin,
+   drag the pin to adjust, use + / − to zoom, or tap "Move map" to pan it. */
+function lockFormMap(map) {
+  if (!map || !window.L || !(L.Browser.touch || L.Browser.mobile)) return;
+  const box = map.getContainer();
+  const lock = () => { map.dragging.disable(); map.touchZoom.disable(); box.classList.remove('is-moving'); btn.innerHTML = ico('pin', 'ico--xs') + ' Move map'; };
+  const unlock = () => { map.dragging.enable(); map.touchZoom.enable(); box.classList.add('is-moving'); btn.innerHTML = ico('check', 'ico--xs') + ' Done'; };
+  const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'fmap-move';
+  L.DomEvent.disableClickPropagation(btn);
+  btn.onclick = (e) => { e.preventDefault(); map.dragging.enabled() ? lock() : unlock(); };
+  box.appendChild(btn);
+  if (!map.zoomControl) L.control.zoom({ position: 'topleft' }).addTo(map);
+  lock();
+}

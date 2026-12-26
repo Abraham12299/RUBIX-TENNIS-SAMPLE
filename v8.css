@@ -642,3 +642,14 @@ body.route-sports #view { padding: 0 !important; }
 .pin-pick__bar { position: absolute; left: 12px; right: 12px; top: 12px; background: #fff; border-radius: 18px; padding: 12px; box-shadow: 0 10px 30px rgba(17,34,27,.2); pointer-events: auto; }
 .pin-pick__t b { display: block; } .pin-pick__t small { color: var(--muted, #5D6B64); font-size: 13px; }
 .pin-pick__btns { display: flex; gap: 8px; margin-top: 10px; } .pin-pick__btns .btn { flex: 1; }
+/* v8.4.1 form maps: swipe scrolls the form; "Move map" pans */
+.fmap-move { position: absolute; right: 10px; top: 10px; z-index: 800; display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 999px; padding: 8px 12px; background: #fff; color: #0B3D2E; font: 800 12px/1 inherit; box-shadow: 0 4px 14px rgba(0,0,0,.18); cursor: pointer; }
+.is-moving .fmap-move { background: #0B3D2E; color: #fff; }
+.leaflet-container.is-moving { outline: 3px solid #D6F15A; outline-offset: -3px; }
+/* older phone browsers that don't know "dvh": fall back to "vh" first */
+.modal__card { max-height: 92vh; max-height: 92dvh; }
+@media (min-width: 600px) { .modal__card { max-height: 88vh; max-height: 88dvh; } }
+/* v8.4.1 readability + bigger tap areas */
+.sb .sb__call, .live-card .sb__call { color: rgba(255,255,255,.75); }
+.sb .sb__call b, .live-card .sb__call b { color: #D6F15A; }
+.post__a { min-height: 40px; padding: 8px 10px; margin: -4px -6px; border-radius: 12px; }
