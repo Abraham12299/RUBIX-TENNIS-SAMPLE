@@ -141,3 +141,43 @@ Object.assign(ACT, {
   'court-claim': (el) => { const c = courtById(el.dataset.id); if (c) openCourtClaim(c); },
   'court-report': (el) => { const c = courtById(el.dataset.id); if (c) openCourtReport(c); }
 });
+
+/* ---------- v8.5.2: one-tap import of known Accra padel and pickleball clubs (admin only) ----------
+   Details come from each club's own public pages. Pins are placed at the club's area;
+   drag them to the exact spot with "Manage court" when you visit or the club confirms. */
+const ACCRA_CLUBS = [
+  { key: 'padelclub-gh', sports: ['padel'], name: 'The Padel Club Ghana', address: 'Karroum Street, Adjiringanor, East Legon', lat: 5.6615, lng: -0.1395, surface: 'Artificial grass', cover: 'Open air', courtCount: 2, notes: 'Court bookings, coaching and tournaments. Pin is near the area: drag it to the exact spot.' },
+  { key: 's2-spintex', sports: ['padel'], name: 'S2 Sport Club (Padel Accra by S2)', address: 'Plot 9, Spintex Road (inside Orca Deco premises)', lat: 5.6335, lng: -0.1260, surface: 'Artificial grass', cover: 'Open air', courtCount: 4, contactPhone: '+233 59 710 6358', notes: 'Hosts the Padel Accra Open. Pin is near the area: drag it to the exact spot.' },
+  { key: 'mamba-labone', sports: ['padel'], name: 'Mamba Club', address: "Labone, behind D'Cafe", lat: 5.5655, lng: -0.1705, surface: 'Artificial grass', cover: 'Open air', courtCount: 1, notes: 'Glass wall to the cafe. Pin is near the area: drag it to the exact spot.' },
+  { key: 'clan7-airport', sports: ['padel'], name: 'Clan 7', address: 'Airport West, Accra', lat: 5.6075, lng: -0.1895, surface: 'Artificial grass', cover: 'Indoor', courtCount: 3, contactPhone: '+233 556 767 777', notes: '2 outdoor and 1 indoor court, members get priority booking. Pin is near the area: drag it to the exact spot.' },
+  { key: 'padelup-labone', sports: ['padel'], name: 'Padel Up', address: 'Labone, Accra', lat: 5.5640, lng: -0.1725, surface: 'Artificial grass', cover: 'Open air', courtCount: 1, notes: 'Pin is near the area: drag it to the exact spot.' },
+  { key: 'aura-osu', sports: ['padel'], name: 'The Aura Lifestyle Club', address: 'Osu, Accra', lat: 5.5575, lng: -0.1805, surface: 'Artificial grass', cover: 'Open air', courtCount: 1, notes: 'Pin is near the area: drag it to the exact spot.' },
+  { key: 'ug-pickle', sports: ['pickle'], name: 'University of Ghana pickleball courts', address: 'Legon Boundary, University of Ghana', lat: 5.6505, lng: -0.1865, surface: 'Hard', cover: 'Open air', courtCount: 3, notes: 'Permanent lines, portable nets. Pin is near the area: drag it to the exact spot.' },
+];
+function clubsMissing() {
+  const names = new Set((S.raw && S.raw.courts ? S.raw.courts : S.courts).map(c => String(c.name || '').toLowerCase()));
+  return ACCRA_CLUBS.filter(c => !names.has(c.name.toLowerCase()) && !(S.raw && S.raw.courts || S.courts).some(x => x.importKey === c.key));
+}
+function clubImportHTML() {
+  if (!S.isAdmin) return '';
+  const miss = clubsMissing(); if (!miss.length) return '';
+  const pad = miss.filter(c => c.sports.includes('padel')).length, pk = miss.filter(c => c.sports.includes('pickle')).length;
+  return '<div class="club-import"><div class="grow"><b>Add Accra padel and pickleball clubs</b><small>' + pad + ' padel · ' + pk + ' pickleball. Pins go near each area; drag them to the exact spot later.</small></div>' +
+    '<button class="abtn abtn--dark" data-act="club-import">' + ico('plus') + ' Add ' + miss.length + '</button></div>';
+}
+ACT['club-import'] = async (el) => {
+  if (!S.isAdmin) return;
+  const miss = clubsMissing(); if (!miss.length) return toast('All clubs are already on the map', 'ok');
+  if (!(await confirmSheet('Add ' + miss.length + ' clubs?', miss.map(c => '• ' + c.name + ' (' + (c.sports[0] === 'pickle' ? 'pickleball' : 'padel') + ')').join('\n'), 'Add them'))) return;
+  let ok = 0;
+  for (const c of miss) {
+    try {
+      await col('courts').add({ sports: c.sports, name: c.name, address: c.address, lat: c.lat, lng: c.lng, surface: c.surface, cover: c.cover,
+        courtCount: c.courtCount, hours: '', lights: false, notes: c.notes, thumb: '', photoCount: 0, status: 'approved', importKey: c.key,
+        contactName: '', contactPhone: c.contactPhone || '', managerId: null, submittedBy: S.me.uid, createdAt: FV.serverTimestamp() });
+      ok++;
+    } catch (e) { console.warn('club import', c.name, e); }
+  }
+  toast(ok + ' club' + (ok === 1 ? '' : 's') + ' added to the map' + (ok < miss.length ? ' · ' + (miss.length - ok) + ' failed' : ''), ok ? 'ok' : 'error');
+  if (typeof renderRoute === 'function') renderRoute();
+};

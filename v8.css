@@ -662,3 +662,5 @@ body.route-sports #view { padding: 0 !important; }
 [data-theme="dark"] .bulk-opt { background: var(--green); color: var(--navy); }
 [data-theme="dark"] .pl-search .input, [data-theme="dark"] .map-search__b { color: var(--ink); }
 .pl-chip, .cf-chip, .pl-row, .court-claim, .bulk-card, .pin-pick__bar, .fmap-move, .map-search { color: var(--ink); }
+.club-import { display: flex; align-items: center; gap: 12px; padding: 14px; margin: 0 0 12px; border-radius: 18px; background: var(--card); border: 1px dashed var(--muted); color: var(--ink); }
+.club-import b { display: block; } .club-import small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }

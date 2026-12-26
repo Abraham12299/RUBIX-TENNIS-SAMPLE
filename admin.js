@@ -514,7 +514,7 @@ ADM_VIEWS.courts = (id) => {
   return {
     title: 'Courts', pill: n('pending') ? '<em class="adm-pill adm-pill--red">' + n('pending') + ' pending</em>' : '<em class="adm-pill adm-pill--mint">' + (real.length + (duke ? 1 : 0)) + ' courts</em>',
     right: '<div class="adm-search">' + ico('search') + '<input id="adm-q-court" data-q="court" placeholder="Search courts…" value="' + esc(AD.q.court) + '"></div><button class="abtn abtn--dark" data-act="court-submit">' + ico('plus') + ' Add court</button>',
-    body: chipsHTML('court', [['all', 'All'], ['pending', 'Pending', n('pending')], ['approved', 'Approved', n('approved')], ['rejected', 'Rejected', n('rejected')], ['club', 'RUBIX club court'], ['osm', 'From OpenStreetMap', S.osmCourts.length]], f) +
+    body: (typeof clubImportHTML === 'function' ? clubImportHTML() : '') + chipsHTML('court', [['all', 'All'], ['pending', 'Pending', n('pending')], ['approved', 'Approved', n('approved')], ['rejected', 'Rejected', n('rejected')], ['club', 'RUBIX club court'], ['osm', 'From OpenStreetMap', S.osmCourts.length]], f) +
       (f === 'osm' && !S.osmCourts.length ? admEmpty('compass', 'No OpenStreetMap courts loaded', 'Open Discover and move the map. Courts found nearby show here, ready to add.') :
         list.length ? '<div class="adm-courts">' + rows + '</div>' : admEmpty('ball', 'No courts match', ''))
   };
