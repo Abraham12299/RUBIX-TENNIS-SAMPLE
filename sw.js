@@ -2,8 +2,8 @@
    - installable app that opens offline (network first, cache as fallback)
    - push alerts from Supabase, even when RUBIX is closed
    - quiet updates: a new version waits until the app says "skip" (when you leave the app or tap Update) */
-const CACHE = 'rubix-v8-4-1';
-const V = '?v=89';
+const CACHE = 'rubix-v8-4-2';
+const V = '?v=90';
 const SHELL = ['./', './index.html', './config.js' + V, './styles.css' + V, './admin.css' + V, './v8.css' + V,
   './core.js' + V, './app8.js' + V, './people.js' + V, './courts-gh.js', './discover.js' + V, './screens.js' + V, './courtinfo.js' + V, './shop.js' + V,
   './coach.js' + V, './meet.js' + V, './review.js' + V, './community.js' + V, './data.js' + V, './admin.js' + V, './privacy.js' + V, './main.js' + V,
