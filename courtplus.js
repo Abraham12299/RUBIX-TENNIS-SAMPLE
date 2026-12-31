@@ -159,7 +159,7 @@ function clubsMissing() {
   return ACCRA_CLUBS.filter(c => !names.has(c.name.toLowerCase()) && !(S.raw && S.raw.courts || S.courts).some(x => x.importKey === c.key));
 }
 function clubImportHTML() {
-  return ''; // v8.5.3: the clubs now show on the map by themselves (marked Unverified)
+  return ''; // v8.5.4: the clubs now show on the map by themselves (marked Unverified)
   if (!S.isAdmin) return '';
   const miss = clubsMissing(); if (!miss.length) return '';
   const pad = miss.filter(c => c.sports.includes('padel')).length, pk = miss.filter(c => c.sports.includes('pickle')).length;
@@ -183,7 +183,7 @@ ACT['club-import'] = async (el) => {
   if (typeof renderRoute === 'function') renderRoute();
 };
 
-/* ---------- v8.5.3: the known clubs show on the map for everyone, marked "Unverified" ----------
+/* ---------- v8.5.4: the known clubs show on the map for everyone, marked "Unverified" ----------
    They come with the app, so no tap is needed. When an admin taps "Verify this court",
    the court is saved to the database as verified and the label goes away. */
 function isUnverifiedCourt(c) { return !!c && !c.verified && (c.seed || c.unverified || !!c.importKey); }

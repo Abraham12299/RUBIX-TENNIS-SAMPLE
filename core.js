@@ -15,7 +15,8 @@ const firebaseConfig = {
   appId: "1:1060208106177:web:cb703ca666a492688b5240",
   measurementId: "G-1W1L3JMZ82"
 };
-const ADMIN_EMAILS = ['abrahamsosu16@gmail.com', 'abrahamsosu59@gmail.com', 'duketennis4@gmail.com'];
+// v8.6: one main admin only. Coaches approve hitters for their own courts; nobody else gets admin.
+const ADMIN_EMAILS = ['abrahamsosu16@gmail.com'];
 
 firebase.initializeApp(firebaseConfig);
 const auth = firebase.auth();
@@ -351,7 +352,7 @@ function startData() {
     snap.docs.forEach(d => { const p = { uid: d.id, ...d.data() }; if (p.profileComplete) S.players.set(d.id, p); });
     const mine = snap.docs.find(d => d.id === uid);
     if (mine) S.me = { uid, ...mine.data() };
-    S.isAdmin = ADMIN_EMAILS.includes((S.user.email || '').toLowerCase()) || (S.me && S.me.role === 'admin');
+    S.isAdmin = ADMIN_EMAILS.includes((S.user.email || '').toLowerCase());
     S.ready.players = true;
     if (typeof sportViewPlayers === 'function') sportViewPlayers();
     recomputeRatings();
@@ -763,7 +764,9 @@ async function loadMyProfile() {
   const snap = await ref.get();
   if (snap.exists) S.me = { uid: S.user.uid, ...snap.data() };
   else S.me = null;
-  S.isAdmin = ADMIN_EMAILS.includes((S.user.email || '').toLowerCase()) || (S.me && S.me.role === 'admin');
+  S.isAdmin = ADMIN_EMAILS.includes((S.user.email || '').toLowerCase());
+  // the main admin's profile carries the admin label, so hitter approvals and other admin alerts reach them
+  if (S.isAdmin && S.me && S.me.role !== 'admin') { ref.update({ role: 'admin' }).then(() => { S.me.role = 'admin'; }).catch(() => {}); }
 }
 
 /* ============================================================

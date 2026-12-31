@@ -434,7 +434,7 @@ function playerDetailView(uid) {
         '<div class="adm-card"><div class="adm-card__h"><h3>Reviews from opponents</h3></div><div id="adm-reviews">' + (reviews ? (reviews.length ? '<div class="adm-revsum"><b>' + (reviews.reduce((n, r) => n + r.stars, 0) / reviews.length).toFixed(1) + '★</b><span>' + reviews.length + ' review' + (reviews.length === 1 ? '' : 's') + '</span></div>' + reviews.slice(0, 5).map(r => '<div class="adm-act"><span class="adm-stars">' + '★'.repeat(r.stars) + '</span><span class="grow">' + esc((r.tags || []).join(', ') || 'No tags') + '</span><small>' + esc(pname(r.reviewerId)) + '</small></div>').join('') : '<p class="muted small">No reviews yet.</p>') : '<div class="loading"><span class="spin"></span></div>') + '</div></div>' +
       '</div><div class="adm-col">' +
         '<div class="adm-card"><div class="adm-card__h"><h3>Roles</h3></div>' +
-          sw('ax-role-admin', p.role === 'admin', 'Admin', 'Can open this console and moderate') +
+          '<p class="muted small" style="margin:0 0 8px">Admin is only the main RUBIX account. Coaches approve hitters for their own courts.</p>' +
           sw('ax-role-national', !!p.isNational, 'National team', p.isNational ? 'Rank #' + (p.rankN || '?') + ' · change order in National team' : 'Adds them to the end of the national list') +
           (banned ? '<div class="adm-banbox"><b>Banned' + (p.banUntil ? ' until ' + esc(banEndText(p)) : ' permanently') + '</b>' + (p.banReason ? '<span>' + esc(p.banReason) + '</span>' : '') + '<button class="abtn abtn--outline" data-act="ax-unban" data-uid="' + uid + '">Unban</button></div>'
             : '<button class="abtn abtn--red abtn--block mt-s" data-act="ax-ban" data-uid="' + uid + '">' + ico('block') + ' Ban player</button>') +
@@ -695,7 +695,7 @@ function readAudience(root) {
    DATA AND SETTINGS
    ============================================================ */
 ADM_VIEWS.data = () => {
-  const admins = Array.from(S.players.values()).filter(p => p.role === 'admin');
+  const admins = Array.from(S.players.values()).filter(p => p.role === 'admin' && p.uid !== S.me.uid);
   return {
     title: 'Data and settings',
     body: '<div class="adm-two adm-two--wide"><div class="adm-col">' + (typeof adminDataHTML === 'function' ? adminDataHTML() : '') +
@@ -704,9 +704,9 @@ ADM_VIEWS.data = () => {
           : AD.cleanupCount === 'busy' ? '<div class="loading"><span class="spin"></span></div>'
           : '<div class="adm-cleanup"><div><b>' + AD.cleanupCount.posts + '</b><span>old posts</span></div><div><b>' + AD.cleanupCount.chats + '</b><span>old chats</span></div><div><b>' + AD.cleanupCount.msgs + '</b><span>old messages</span></div></div>' +
             (AD.cleanupCount.posts + AD.cleanupCount.chats + AD.cleanupCount.msgs ? '<button class="btn btn--danger btn--block mt" data-act="adm-cleanup">Delete ' + (AD.cleanupCount.posts + AD.cleanupCount.chats + AD.cleanupCount.msgs) + ' old items</button>' : '<p class="muted small mt-s">Nothing to clean up.</p>')) + '</div>' +
-      '</div><div class="adm-col"><div class="adm-card"><div class="adm-card__h"><h3>Admins</h3><span class="muted small">' + admins.length + '</span></div>' +
+      '</div><div class="adm-col"><div class="adm-card"><div class="adm-card__h"><h3>Old admin labels</h3><span class="muted small">' + admins.length + '</span></div>' +
         admins.map(p => '<div class="adm-hist">' + avatarHTML(p, 'sm') + '<span class="grow"><b>' + esc(p.name) + (p.uid === S.me.uid ? ' (you)' : '') + '</b><small>' + esc(p.city || '') + '</small></span>' + (p.uid !== S.me.uid ? '<button class="abtn abtn--sm abtn--outline-red" data-act="ax-role-admin" data-uid="' + p.uid + '">Remove</button>' : '') + '</div>').join('') +
-        '<p class="muted small mt-s">The three DUKETENNIS coach emails are always admins, set in core.js and in the Firestore rules. Make other players admins from their page in Players.</p></div>' +
+        (admins.length ? '<button class="btn btn--danger btn--block mt-s" data-act="ax-strip-admins">Remove admin from all ' + admins.length + '</button>' : '') + '<p class="muted small mt-s">Only the main RUBIX account (abrahamsosu16@gmail.com) is admin. Anyone listed here was made admin before; they no longer have admin powers, and this button just tidies up their old label.</p></div>' +
         '<div class="adm-card"><div class="adm-card__h"><h3>About this console</h3></div>' + factGrid([['Version', 'RUBIX TENNIS v7'], ['Firebase project', firebaseConfig.projectId], ['Players loaded', String(S.players.size)], ['Matches loaded', S.matches.length + ' (latest 400)']]) + '</div></div></div>'
   };
 };
@@ -1105,3 +1105,14 @@ function courtReportDetail(r) {
         '<button class="abtn abtn--outline" data-act="ax-rep" data-a="dismissed" data-id="' + r.id + '">Dismiss</button></div>'
       : '<div class="adm-resolved">' + ico('check') + '<span>Resolved: <b>' + esc(r.action || 'resolved') + '</b>' + (r.resolvedBy ? ' by ' + esc(pname(r.resolvedBy)) : '') + '</span></div>');
 }
+
+ACT['ax-strip-admins'] = async (el) => {
+  if (!S.isAdmin) return;
+  const list = Array.from(S.players.values()).filter(p => p.role === 'admin' && p.uid !== S.me.uid);
+  if (!list.length) return;
+  if (!(await confirmSheet('Remove admin from ' + list.length + '?', list.map(p => '• ' + p.name).join('\n'), 'Remove'))) return;
+  let ok = 0;
+  for (const p of list) { try { await col('players').doc(p.uid).update({ role: 'player' }); if (typeof sbQuiet === 'function') sbQuiet('set-admin', { uid: p.uid, admin: false }); ok++; } catch (e) {} }
+  logAdmin('role-player', 'player', '', ok + ' players');
+  toast('Admin removed from ' + ok, 'ok'); if (typeof renderRoute === 'function') renderRoute();
+};
